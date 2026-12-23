@@ -99,8 +99,8 @@ const field = (id, label, btn, max, val = '') => `<form class="add" data-form="$
 
 function viewLanding() {
   return top('Norda Open', '<p>Spela dart när ni vill och se vem som har flest vinster.</p>') + `<main class="wrap cols"><div>
-  ${missing ? '<section><p><b>Länken leder inte till något gäng.</b> Kolla att hela länken kom med.</p></section>' : ''}
-  ${me.groups.length ? `<section class="ms"><h2>Dina gäng</h2>${me.groups.map(g => `<button data-act="enter" data-id="${esc(g.code)}"><b>${esc(g.name)}</b><span class="soft">Öppna</span></button>`).join('')}</section>` : ''}
+  ${missing ? '<section><p><b>Gänget finns inte.</b> Det kan vara raderat, eller så kom inte hela länken med.</p></section>' : ''}
+  ${me.groups.length ? `<section class="ms"><h2>Dina gäng</h2>${me.groups.map(g => `<div class="gang"><button data-act="enter" data-id="${esc(g.code)}"><b>${esc(g.name)}</b><span class="soft">Öppna</span></button><button data-act="ungang" data-id="${esc(g.code)}" aria-label="Ta bort ${esc(g.name)}">Ta bort</button></div>`).join('')}</section>` : ''}
   <section><h2>Starta ett gäng</h2>${field('gang', 'Gängets namn', 'Skapa', 30, me.groups.length ? '' : 'Norda Open')}<p class="soft hintp">Du får en länk att skicka till de andra. Ingen behöver konto.</p></section></div>
   <div><section><h2>Gå med</h2>${field('kod', 'Kod', 'Gå med', 12)}</section></div></main>`;
 }
@@ -143,7 +143,7 @@ function viewHome() {
   <section><h2>Spelare</h2>${field('namn', 'Namn', 'Lägg till', 18)}<ul class="names">${active.map(p => `<li>${esc(p.name)}<button data-act="drop" data-id="${p.id}" aria-label="Ta bort ${esc(p.name)}">Ta bort</button></li>`).join('')}</ul></section>
   <section><h2>Turnering</h2>${cupOn ? `<p class="soft">Pågår på ${G.target} matcher. Vinsterna räknas även i topplistan.</p>${champ ? '' : '<button class="gap" data-act="stop">Avsluta turneringen</button>'}`
     : `<p class="soft">För kvällar när ni är samlade. Placeringen i varje match ger poäng, och flest poäng vinner. Hur många matcher?</p><div class="seg gap">${[3, 5, 10, 20].map(v => `<button data-act="cup" data-v="${v}">${v}</button>`).join('')}</div>`}</section>
-  <section><button class="link" data-act="leave">Byt gäng</button></section></div></main>`;
+  <section><button class="link" data-act="leave">Byt gäng</button> <button class="link" data-act="ungang" data-id="${esc(code)}">Ta bort gänget</button></section></div></main>`;
 }
 
 function viewNew() {
@@ -256,6 +256,33 @@ function ask(text, yes, no, fn) {
   if (no) dlg.querySelector('[data-no]').onclick = () => dlg.close();
   if (!dlg.open) dlg.showModal();
 }
+// Glömmer gänget på den här telefonen.
+function forget(c) {
+  me.groups = me.groups.filter(g => g.code !== c); keep();
+  try { localStorage.removeItem('norda-g-' + c); localStorage.removeItem('norda-p-' + c); } catch {}
+  if (code === c) enter(''); else render();
+}
+function askGang(c) {
+  const n = me.groups.find(g => g.code === c)?.name ?? G?.name ?? '';
+  dlg.innerHTML = `<h2>Ta bort ${esc(n)}?</h2><div class="row"><button class="go">Ta bort från min lista</button><p class="soft">De andra har kvar gänget, och du kan öppna det igen med länken.</p>
+    <button class="danger">Radera för alla</button><p class="soft">Topplistan och alla matcher försvinner för hela gänget.</p><button data-no>Avbryt</button></div>`;
+  dlg.querySelector('.go').onclick = () => { dlg.close(); forget(c); };
+  dlg.querySelector('[data-no]').onclick = () => dlg.close();
+  dlg.querySelector('.danger').onclick = () => {
+    dlg.innerHTML = `<h2>Radera ${esc(n)} för alla</h2><form class="row"><label for="radera">Skriv gängets namn för att bekräfta</label><input type="text" id="radera" autocomplete="off" placeholder="${esc(n)}"><p class="err" role="alert"></p><button class="danger" disabled>Radera för alla</button><button type="button" data-no>Avbryt</button></form>`;
+    const i = $('#radera'), b = dlg.querySelector('.danger'), same = () => i.value.trim().toLowerCase() === n.trim().toLowerCase();
+    i.oninput = () => { b.disabled = !same(); };
+    dlg.querySelector('[data-no]').onclick = () => dlg.close();
+    dlg.querySelector('form').onsubmit = async e => {
+      e.preventDefault(); if (!same() || b.disabled) return;
+      b.disabled = true;
+      try { if (!await rpc('drop', { p_code: c, p_name: n })) throw 0; dlg.close(); forget(c); }
+      catch { b.disabled = false; dlg.querySelector('.err').textContent = 'Det gick inte att radera. Kolla nätet och försök igen.'; }
+    };
+    i.focus();
+  };
+  dlg.showModal();
+}
 let lock = null;
 async function awake() { try { if (view === 'round' && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch {} }
 const go = (v, id = null) => { view = v; open = id; mul = 1; typed = ''; awake(); render(true); };
@@ -269,7 +296,7 @@ addEventListener('popstate', () => enter((new URLSearchParams(location.search).g
 function score(fn) { const m = round(); if (!m?.mine) return; fn(m); pending[m.id] = uid(); store(); render(); flush(); }
 
 const acts = {
-  enter(b) { enter(b.dataset.id); }, leave() { enter(''); },
+  enter(b) { enter(b.dataset.id); }, leave() { enter(''); }, ungang(b) { askGang(b.dataset.id); },
   home() { go('home'); }, open(b) { go('round', b.dataset.id); }, player(b) { go('player', b.dataset.id); }, tab(b) { tab = b.dataset.v; render(); },
   new() {
     const last = G.rounds.at(-1);

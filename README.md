@@ -9,7 +9,7 @@ Darträknare med gemensam ställning. Vem som helst med gängets länk kan spela
 - En enhet räknar varje match. Tappar den nätet sparas pilarna där och skickas senare
 
 ## Filer
-`js/engine.js` regler och tabeller, `js/app.js` gränssnitt och synk, `js/config.js` databasens adress och publika nyckel, `supabase/norda.sql` och sedan `norda_2.sql` databasen (eget schema `norda`, nås bara via funktionerna `norda_*`).
+`js/engine.js` regler och tabeller, `js/app.js` gränssnitt och synk, `js/config.js` databasens adress och publika nyckel, `supabase/norda.sql`, `norda_2.sql` och `norda_3.sql` i ordning databasen (eget schema `norda`, nås bara via funktionerna `norda_*`).
 
 Test: `node test/engine.js`
 

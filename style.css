@@ -190,3 +190,8 @@ button.nm{display:block;width:100%;min-height:0;padding:0;background:none;border
 .quick{height:40px}.quick button{min-height:0}.pad{grid-auto-rows:minmax(43px,1fr)}
 .acts.single{margin-top:6px}.acts.single button{min-height:42px;padding:4px}
 .now .typed{height:44px}
+.gang{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-bottom:6px}
+.gang button{background:var(--card);border:0;border-radius:12px;padding:9px 14px;min-height:56px}.gang button+button{color:var(--soft);font-weight:600}
+.danger,dialog .danger:not(.go){background:none;border:2px solid var(--red);color:#ffb3ae}
+dialog .row p{font-size:15px;margin-bottom:8px}dialog .err{color:#ffb3ae}
+section .link+.link{margin-left:18px}
