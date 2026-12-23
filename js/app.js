@@ -7,7 +7,7 @@ const uid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => (b % 
 const uuid = () => { const h = [...crypto.getRandomValues(new Uint8Array(16))]; h[6] = h[6] & 15 | 64; h[8] = h[8] & 63 | 128; return h.map((b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')).join(''); };
 
 /* ---------- Lagring och synk ----------
-   Enheten som räknar en runda äger dess pilar: de sparas lokalt direkt och skickas så fort det går. */
+   Enheten som räknar en match äger dess pilar: de sparas lokalt direkt och skickas så fort det går. */
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const me = read('norda-me', null) || { device: uid() + uid(), input: 'tavla', groups: [] };
@@ -32,7 +32,7 @@ function merge(x) {
     if (r.mine && old[r.id]?.mine) { r.darts = old[r.id].darts; r.ended = old[r.id].ended; } else delete pending[r.id];
     old[r.id] = r;
   }
-  G = { ...x, rounds: Object.values(old).sort((a, b) => a.cup - b.cup || a.nr - b.nr) };
+  G = { ...x, rounds: Object.values(old).sort((a, b) => (a.at || 0) - (b.at || 0)) };
 }
 let syncing = null;
 function sync() {
@@ -80,7 +80,7 @@ async function change(fn, args) {
 }
 
 /* ---------- Vyer ---------- */
-let view = 'home', open = null, tab = 'nu', mul = 1, note = '', pick = null, opt = null;
+let view = 'home', open = null, tab = 'alla', mul = 1, more = false, note = '', pick = null, opt = null;
 const name = id => esc(G.players.find(p => p.id === id)?.name ?? '?');
 const round = () => G?.rounds.find(r => r.id === open);
 const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="set" data-k="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
@@ -88,62 +88,66 @@ const top = (h, inner) => `<header class="top"><div class="wrap"><h1>${h}</h1>${
 const field = (id, label, btn, max, val = '') => `<form class="add" data-form="${id}"><input type="text" id="${id}" maxlength="${max}" autocomplete="off" placeholder="${label}" aria-label="${label}" value="${esc(val)}"><button>${btn}</button></form>`;
 
 function viewLanding() {
-  return top('Norda Open', '<p>Dartkväll på allas telefoner. Räkna rundor, samla poäng och se vem som leder.</p>') + `<main class="wrap cols"><div>
+  return top('Norda Open', '<p>Spela dart när ni vill och se vem som har flest vinster.</p>') + `<main class="wrap cols"><div>
   ${missing ? '<section><p><b>Länken leder inte till något gäng.</b> Kolla att hela länken kom med.</p></section>' : ''}
   ${me.groups.length ? `<section class="ms"><h2>Dina gäng</h2>${me.groups.map(g => `<button data-act="enter" data-id="${esc(g.code)}"><b>${esc(g.name)}</b><span class="soft">Öppna</span></button>`).join('')}</section>` : ''}
   <section><h2>Starta ett gäng</h2>${field('gang', 'Gängets namn', 'Skapa', 30, me.groups.length ? '' : 'Norda Open')}<p class="soft hintp">Du får en länk att skicka till de andra. Ingen behöver konto.</p></section></div>
   <div><section><h2>Gå med</h2>${field('kod', 'Kod', 'Gå med', 12)}</section></div></main>`;
 }
 
+const day = at => { const d = new Date(at * 1000); return d.toDateString() === new Date().toDateString() ? 'i dag' : d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }); };
 function rowFor(m) {
-  const s = E.replay(m);
-  if (s.over) return `<button data-act="open" data-id="${m.id}"><span>${m.nr}. <b>${name(s.winner)}</b> vann <span class="soft wraps">före ${s.places.slice(1).map(x => name(x.p)).join(', ')}</span></span></button>`;
+  const s = E.replay(m), when = m.at ? day(m.at) : '';
+  if (s.over) return `<button data-act="open" data-id="${m.id}"><span><b>${name(s.winner)}</b> vann <span class="soft wraps">mot ${s.places.slice(1).map(x => name(x.p)).join(', ')}</span></span><span class="soft">${when}</span></button>`;
   return `<button data-act="open" data-id="${m.id}"><span><b>${m.players.map(p => `${name(p)} ${s.done.includes(p) ? 'ute' : s.rem[p]}`).join(', ')}</b></span><span class="soft">${m.mine ? 'Fortsätt' : 'Följ'}</span></button>`;
 }
 
 function viewHome() {
-  const live = G.rounds.filter(m => !E.replay(m).over), all = tab === 'alla';
-  const cur = G.rounds.filter(m => m.cup === G.cup && E.replay(m).over), n = cur.length, champ = E.champion(G);
+  const cupOn = G.target > 0, all = !cupOn || tab === 'alla';
+  const live = G.rounds.filter(m => !E.replay(m).over), done = G.rounds.filter(m => E.replay(m).over).reverse();
+  const n = cupOn ? E.played(G) : 0, champ = E.champion(G);
   const rows = all ? E.toplist(G) : E.table(G, G.cup);
-  const head = champ ? `<p class="champ">${esc(champ.name)} vinner turneringen!</p><button class="go" data-act="cup">Starta ny turnering</button>`
-    : `<p>${G.target ? `Runda ${Math.min(n + 1, G.target)} av ${G.target}` : `${n} ${n === 1 ? 'runda spelad' : 'rundor spelade'}`}</p><button class="go" data-act="new">Starta en runda</button>`;
+  const list = all ? done : done.filter(m => m.cup === G.cup);
+  const lead = rows[0], sub = champ ? `<p class="champ">${esc(champ.name)} vinner turneringen!</p>`
+    : cupOn ? `<p>Turnering: match ${Math.min(n + 1, G.target)} av ${G.target}</p>`
+    : lead?.v ? `<p>${esc(lead.name)} leder med ${lead.v} ${lead.v === 1 ? 'vinst' : 'vinster'}.</p>` : '<p>Spela när ni vill. Varje vinst räknas i topplistan.</p>';
+  const head = sub + '<button class="go" data-act="new">Spela en match</button>' + (champ ? '<button class="go line" data-act="stop">Avsluta turneringen</button>' : '');
   const best = (key, low) => rows.filter(r => r[key]).sort((a, b) => low ? a[key] - b[key] : b[key] - a[key])[0];
   const cell = (l, key, low) => { const r = best(key, low); return `<div><dt>${l}<b>${r ? esc(r.name) : ''}</b></dt><dd class="num">${r ? r[key] : '–'}</dd></div>`; };
-  const empty = `<p class="soft">Här syns ${all ? 'vinsterna' : 'poängen'} när första rundan är klar.</p>`;
-  const tbl = !rows.length ? empty : all
-    ? `<table><thead><tr><th></th><th>Spelare</th><th>Rundor</th><th>Titlar</th><th>Snitt</th><th>Vinster</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${r.sp}</td><td>${r.titles}</td><td>${dec(r.avg)}</td><td>${r.v}</td></tr>`).join('')}</tbody></table>`
-    : `<table><thead><tr><th></th><th>Spelare</th><th>Rundor</th><th>Vinster</th><th>Snitt</th><th>Poäng</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${r.sp}</td><td>${r.v}</td><td>${dec(r.avg)}</td><td>${r.p}</td></tr>`).join('')}</tbody></table>`;
+  const tr = (r, i, mid, last) => `<tr><td>${i + 1}</td><td>${esc(r.name)}${all && r.titles ? `<small>${r.titles} ${r.titles === 1 ? 'turneringsvinst' : 'turneringsvinster'}</small>` : ''}</td><td>${r.sp}</td><td>${mid}</td><td>${dec(r.avg)}</td><td>${last}</td></tr>`;
+  const tbl = !rows.length ? `<p class="soft">Listan fylls på när första matchen är klar.</p>`
+    : `<table><thead><tr><th></th><th>Spelare</th><th>Matcher</th><th>${all ? 'Andel' : 'Vinster'}</th><th>Snitt</th><th>${all ? 'Vinster' : 'Poäng'}</th></tr></thead><tbody>${rows.map((r, i) => all ? tr(r, i, Math.round(r.v / r.sp * 100) + '%', r.v) : tr(r, i, r.v, r.p)).join('')}</tbody></table>`;
   const active = G.players.filter(p => !p.gone);
   return top(esc(G.name), head) + `<main class="wrap cols"><div>
   ${live.length ? `<section class="ms"><h2>Pågår nu</h2>${live.map(rowFor).join('')}</section>` : ''}
-  <section><div class="seg">${[['nu', 'Ställning'], ['alla', 'Topplista']].map(([v, l]) => `<button data-act="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('')}</div>
-    <div class="tbl">${tbl}</div><p class="soft hintp">${all ? 'Alla rundor och turneringar i gänget. En titel är en vunnen turnering.' : 'Sist i rundan ger 0 poäng, varje placering uppåt ger 1 till. Med fyra spelare blir det 3, 2, 1 och 0.'}</p></section>
+  <section>${cupOn ? `<div class="seg">${[['alla', 'Topplista'], ['nu', 'Turnering']].map(([v, l]) => `<button data-act="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('')}</div><div class="tbl">${tbl}</div>` : `<h2>Topplista</h2>${tbl}`}
+    ${rows.length ? `<p class="soft hintp">${all ? 'Alla matcher räknas, oavsett när de spelas och hur många ni är.' : 'Sist i matchen ger 0 poäng, varje placering uppåt ger 1 till.'}</p>` : ''}</section>
   ${rows.length ? `<section><h2>${all ? 'Rekord' : 'Turneringens bästa'}</h2><dl class="best">${cell('Högsta kast', 'best')}${cell('Högsta utgång', 'out')}${cell('Minst pilar till noll', 'outDarts', true)}</dl></section>` : ''}
   </div><div>
-  <section><h2>Bjud in</h2><button class="wide" data-act="share">${note || 'Dela länken'}</button><p class="soft hintp">Alla med länken kan starta rundor och följa ställningen. Koden är <b>${esc(code)}</b>.</p></section>
-  ${n ? `<section class="ms"><h2>Spelade rundor</h2>${cur.reverse().map(rowFor).join('')}</section>` : ''}
-  <section><h2>Turnering</h2><fieldset class="opt"><legend>Antal rundor</legend>${seg('target', G.target, [[3, '3'], [5, '5'], [10, '10'], [20, '20'], [0, 'Fritt']])}
-    <p>${G.target ? 'Den som leder efter sista rundan vinner turneringen.' : 'Ni spelar tills någon startar en ny turnering.'}</p></fieldset>
-    ${n && !champ ? '<button data-act="cup">Ny turnering</button>' : ''}</section>
+  ${list.length ? `<section class="ms"><h2>Senaste matcherna</h2>${list.slice(0, more ? 200 : 6).map(rowFor).join('')}${list.length > 6 && !more ? '<button class="link" data-act="more">Visa fler</button>' : ''}</section>` : ''}
+  <section><h2>Bjud in</h2><button class="wide" data-act="share">${note || 'Dela länken'}</button><p class="soft hintp">Alla med länken kan spela matcher och hamnar i samma topplista. Koden är <b>${esc(code)}</b>.</p></section>
   <section><h2>Spelare</h2>${field('namn', 'Namn', 'Lägg till', 18)}<ul class="names">${active.map(p => `<li>${esc(p.name)}<button data-act="drop" data-id="${p.id}" aria-label="Ta bort ${esc(p.name)}">Ta bort</button></li>`).join('')}</ul></section>
+  <section><h2>Turnering</h2>${cupOn ? `<p class="soft">Pågår på ${G.target} matcher. Vinsterna räknas även i topplistan.</p>${champ ? '' : '<button class="gap" data-act="stop">Avsluta turneringen</button>'}`
+    : `<p class="soft">För kvällar när ni är samlade. Placeringen i varje match ger poäng, och flest poäng vinner. Hur många matcher?</p><div class="seg gap">${[3, 5, 10, 20].map(v => `<button data-act="cup" data-v="${v}">${v}</button>`).join('')}</div>`}</section>
   <section><button class="link" data-act="leave">Byt gäng</button></section></div></main>`;
 }
 
 function viewNew() {
   const act = G.players.filter(p => !p.gone);
   pick = pick.filter(id => act.some(p => p.id === id));
-  return top('Ny runda', '') + `<main class="wrap cols"><div><section><h2>Vilka kastar?</h2>
+  return top('Ny match', '') + `<main class="wrap cols"><div><section><h2>Vilka kastar?</h2>
   <div class="chips">${act.map(p => { const i = pick.indexOf(p.id); return `<button data-act="pick" data-id="${p.id}" aria-pressed="${i >= 0}"><span class="num">${i >= 0 ? i + 1 : ''}</span>${esc(p.name)}</button>`; }).join('')}</div>
   ${field('namn', 'Ny spelare', 'Lägg till', 18)}
   ${pick.length > 1 ? '<button class="link" data-act="mix">Slumpa ordningen</button>' : ''}<p class="soft hintp">Siffran visar kastordningen.</p></section></div>
   <div><section><h2>Regler</h2><fieldset class="opt"><legend>Utgång</legend>${seg('double', opt.double, [[false, 'Singel out'], [true, 'Double out']])}
     <p>${opt.double ? 'Sista pilen måste sitta i en dubbel eller mitt i bull.' : 'Vilket fält som helst duger för att gå ut.'}</p></fieldset>
   <fieldset class="opt"><legend>Räkna ner från</legend>${seg('start', opt.start, [[101, '101'], [301, '301'], [501, '501']])}</fieldset>
+  ${G.target && !E.champion(G) ? `<fieldset class="opt"><legend>Räknas i turneringen</legend>${seg('cup', opt.cup, [[true, 'Ja'], [false, 'Nej']])}</fieldset>` : ''}
   <button class="go" data-act="begin" ${pick.length < 2 || pick.length > 10 ? 'disabled' : ''}>${pick.length < 2 ? 'Välj minst två spelare' : pick.length > 10 ? 'Högst tio spelare' : 'Börja kasta'}</button>
   <button class="link" data-act="home">Tillbaka</button></section></div></main>`;
 }
 
-/* ---------- Rundan ---------- */
+/* ---------- Matchen ---------- */
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 // Ringarna är bredare än på en riktig tavla, så att fingret träffar.
 const RINGS = [[34, 76, 1], [76, 104, 3], [104, 142, 1], [142, 174, 2]];
@@ -181,9 +185,9 @@ function viewRound() {
   let body;
   if (s.over) {
     body = `<div class="done"><p>Vinnare</p><div class="big">${name(s.winner)}</div><p class="soft">Gick ut på ${s.stats[s.winner].out}</p>
-      <ol>${s.places.map(x => `<li><span>${x.place}. ${name(x.p)}</span><b>${E.points(n, x.place)} poäng</b></li>`).join('')}</ol>
-      <button class="go y" data-act="home">Till ställningen</button>
-      ${m.mine ? '<button class="link" data-act="undo">Ångra sista pilen</button>' : ''} <button class="link" data-act="remove">Ta bort rundan</button></div>`;
+      <ol>${s.places.map(x => `<li><span>${x.place}. ${name(x.p)}</span><b>${m.cup ? E.points(n, x.place) + ' poäng' : x.place === 1 ? '1 vinst' : ''}</b></li>`).join('')}</ol>
+      <button class="go y" data-act="home">Till topplistan</button>
+      ${m.mine ? '<button class="link" data-act="undo">Ångra sista pilen</button>' : ''} <button class="link" data-act="remove">Ta bort matchen</button></div>`;
   } else {
     const tip = E.checkout(s.left, 3 - s.turn.length, m.double);
     const slots = [0, 1, 2].map(i => s.turn[i] ? `<div class="num">${E.label(s.turn[i])}</div>` : tip && tip[i - s.turn.length] ? `<div class="num hint">${E.label(tip[i - s.turn.length])}</div>` : '<div></div>').join('');
@@ -198,12 +202,12 @@ function viewRound() {
     const kb = m.mine && me.input !== 'tavla';
     body = `<div class="slots">${slots}<div class="num sum">${s.turn.reduce((a, d) => a + E.val(d), 0)}</div></div>
       <p class="say ${cls}" role="status">${say}</p>
-      ${m.mine && s.done.length ? '<button class="link" data-act="end">Avsluta rundan nu</button>' : ''}
+      ${m.mine && s.done.length ? '<button class="link" data-act="end">Avsluta matchen nu</button>' : ''}
       ${kb ? keys() : board(s, tip && tip[0], m.mine)}
       ${m.mine ? `<div class="acts"><button class="miss" data-d="0,1">Miss</button><button data-act="undo" ${m.darts.length ? '' : 'disabled'}>Ångra</button><button data-act="input">${kb ? 'Tavla' : 'Siffror'}</button></div>`
         : '<div class="acts two"><button data-act="take">Räkna här i stället</button><button data-act="remove">Ta bort</button></div>'}`;
   }
-  return `<div class="match"><header class="score"><div class="wrap"><div class="bar"><button data-act="home">Ställning</button><span>${offline ? 'Ingen kontakt' : m.mine || s.over ? `${m.start} ${outText(m.double)}` : 'Du följer live'}</span></div>
+  return `<div class="match"><header class="score"><div class="wrap"><div class="bar"><button data-act="home">Topplista</button><span>${offline ? 'Ingen kontakt' : m.mine || s.over ? `${m.start} ${outText(m.double)}` : 'Du följer live'}</span></div>
     <div class="${n > 2 ? 'pl many' : 'pl'}">${cards}</div></div></header><main class="wrap play">${body}</main></div>`;
 }
 
@@ -212,7 +216,7 @@ function render(up) {
   const f = document.activeElement?.id, vals = [...app.querySelectorAll('input')].map(i => [i.id, i.value, i.selectionStart]);
   if (view === 'round' && !round()) view = 'home';
   document.title = G ? G.name : 'Norda Open';
-  app.innerHTML = !code || missing ? viewLanding() : !G ? top('Norda Open', `<p>${offline ? 'Försöker igen strax.' : 'Hämtar ställningen.'}</p>`)
+  app.innerHTML = !code || missing ? viewLanding() : !G ? top('Norda Open', `<p>${offline ? 'Försöker igen strax.' : 'Hämtar topplistan.'}</p>`)
     : view === 'round' ? viewRound() : view === 'new' ? viewNew() : viewHome();
   for (const [id, v, at] of vals) { const i = document.getElementById(id); if (i) { i.value = v; if (f === id) { i.focus(); i.setSelectionRange(at, at); } } }
   if (up) scrollTo(0, 0);
@@ -227,12 +231,12 @@ let lock = null;
 async function awake() { try { if (view === 'round' && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch {} }
 const go = (v, id = null) => { view = v; open = id; mul = 1; awake(); render(true); };
 function enter(c, push = true) {
-  code = c; missing = false; tab = 'nu'; G = c ? read('norda-g-' + c, null) : null; pending = c ? read('norda-p-' + c, {}) : {};
+  code = c; missing = false; tab = 'alla'; G = c ? read('norda-g-' + c, null) : null; pending = c ? read('norda-p-' + c, {}) : {};
   if (push) history.pushState(null, '', c ? '?g=' + c : location.pathname);
   go('home'); if (c) sync();
 }
 addEventListener('popstate', () => enter((new URLSearchParams(location.search).get('g') || '').toLowerCase().replace(/[^a-z0-9]/g, ''), false));
-// Ändrar pilarna i en runda som räknas här.
+// Ändrar pilarna i en match som räknas här.
 function score(fn) { const m = round(); if (!m?.mine) return; fn(m); pending[m.id] = uid(); store(); render(); flush(); }
 
 const acts = {
@@ -241,21 +245,23 @@ const acts = {
   new() {
     const last = G.rounds.at(-1);
     pick = last ? [...last.players.slice(1), last.players[0]] : G.players.filter(p => !p.gone).slice(0, 10).map(p => p.id);
-    opt = { start: G.start, double: G.double }; go('new');
+    opt = { start: G.start, double: G.double, cup: !!G.target && !E.champion(G) }; go('new');
   },
   pick(b) { const id = b.dataset.id; pick = pick.includes(id) ? pick.filter(x => x !== id) : [...pick, id]; render(); },
   mix() { for (let i = pick.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pick[i], pick[j]] = [pick[j], pick[i]]; } render(); },
   async begin() {
     const id = uuid();
-    if (await change('start', { p_id: id, p_players: pick, p_start: opt.start, p_double: opt.double, p_device: me.device })) go('round', id);
+    if (await change('start', { p_id: id, p_players: pick, p_start: opt.start, p_double: opt.double, p_device: me.device, p_cup: opt.cup })) go('round', id);
   },
-  set(b) {
-    const { k, v } = b.dataset, x = JSON.parse(v);
-    if (k === 'target') change('cup', { p_target: x, p_new: false, p_from: G.cup }); else { opt[k] = x; render(); }
+  set(b) { opt[b.dataset.k] = JSON.parse(b.dataset.v); render(); },
+  more() { more = true; render(); },
+  cup(b) {
+    const n = +b.dataset.v, from = G.cup;
+    ask(`Starta en turnering på ${n} matcher?`, 'Starta', 'Avbryt', async () => { if (await change('cup', { p_target: n, p_new: true, p_from: from })) { tab = 'nu'; render(true); } });
   },
-  cup() {
-    const c = E.champion(G), l = E.table(G, G.cup)[0], start = () => change('cup', { p_target: G.target, p_new: true, p_from: G.cup });
-    c ? start() : ask(`Starta en ny turnering? ${esc(l.name)} leder och räknas som vinnare.`, 'Ny turnering', 'Avbryt', start);
+  stop() {
+    const from = G.cup, l = E.table(G, from)[0], end = async () => { if (await change('cup', { p_target: 0, p_new: true, p_from: from })) { tab = 'alla'; render(true); } };
+    E.champion(G) ? end() : ask(`Avsluta turneringen?${l ? ` ${esc(l.name)} leder och räknas som vinnare.` : ''}`, 'Avsluta', 'Fortsätt', end);
   },
   drop(b) {
     const p = G.players.find(x => x.id === b.dataset.id);
@@ -263,9 +269,9 @@ const acts = {
   },
   input() { me.input = me.input === 'tavla' ? 'siffror' : 'tavla'; keep(); render(); },
   undo() { score(m => { if (m.ended) m.ended = false; else m.darts.pop(); }); },
-  end() { ask('Avsluta rundan? De som är kvar placeras efter lägst poäng kvar.', 'Avsluta', 'Spela vidare', () => score(m => { m.ended = true; })); },
-  take() { const id = open; ask('Räkna rundan på den här telefonen? Den andra slutar räkna.', 'Räkna här', 'Fortsätt följa', () => change('take', { p_id: id, p_device: me.device })); },
-  remove() { const id = open; ask('Ta bort rundan? Den försvinner för alla och går inte att få tillbaka.', 'Ta bort', 'Behåll', () => change('remove', { p_id: id })); },
+  end() { ask('Avsluta matchen? De som är kvar placeras efter lägst poäng kvar.', 'Avsluta', 'Spela vidare', () => score(m => { m.ended = true; })); },
+  take() { const id = open; ask('Räkna matchen på den här telefonen? Den andra slutar räkna.', 'Räkna här', 'Fortsätt följa', () => change('take', { p_id: id, p_device: me.device })); },
+  remove() { const id = open; ask('Ta bort matchen? Den försvinner för alla och går inte att få tillbaka.', 'Ta bort', 'Behåll', () => change('remove', { p_id: id })); },
   async share() {
     const url = location.origin + location.pathname + '?g=' + code;
     try {

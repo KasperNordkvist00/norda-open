@@ -109,3 +109,5 @@ dialog .row{display:grid;gap:8px;margin-top:18px}dialog .go{margin:0}
 @media(max-width:420px){th{font-size:13px;padding-left:6px}td{padding-left:6px}}
 .many{grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:4px}.many>div{padding:6px 8px}.many .num{font-size:42px}
 .match:has(.many) .board{max-width:min(100%,calc(100svh - 440px))}
+.go.line{background:transparent;color:inherit;border:2px solid;margin-top:10px}
+.gap{margin-top:12px}td small{display:block;font-weight:400;font-size:13px;color:var(--soft)}

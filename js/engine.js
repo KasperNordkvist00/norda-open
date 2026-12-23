@@ -7,7 +7,7 @@ const Engine = (() => {
   const isDart = d => Array.isArray(d) && d.length === 2 && Number.isInteger(d[0]) && Number.isInteger(d[1]) &&
     (d[0] === 0 ? d[1] === 1 : d[0] === 25 ? d[1] === 1 || d[1] === 2 : d[0] >= 1 && d[0] <= 20 && d[1] >= 1 && d[1] <= 3);
 
-  // m: {players:[id], darts:[[n,m]], start, double, ended}. Rundan slutar när en är kvar, eller när någon avslutar den.
+  // m: {players:[id], darts:[[n,m]], start, double, ended}. Matchen slutar när en är kvar, eller när någon avslutar den.
   function replay(m) {
     const n = m.players.length;
     const s = { rem: {}, stats: {}, done: [], cur: 0, over: false, winner: null, places: [], turn: [], last: null };
@@ -84,12 +84,12 @@ const Engine = (() => {
   // Sist ger 0 poäng, varje placering uppåt ger 1 till.
   const points = (n, place) => n - place;
 
-  // Ställning för en turnering, eller för alla rundor när cup utelämnas.
+  // Ställning för en turnering, eller för alla matcher när cup utelämnas.
   function table(g, cup) {
     const rows = {};
     for (const p of g.players) rows[p.id] = { id: p.id, name: p.name, sp: 0, v: 0, p: 0, pts: 0, darts: 0, best: 0, out: 0, outDarts: 0, titles: 0 };
     for (const m of g.rounds) {
-      if (cup && m.cup !== cup) continue;
+      if (cup !== undefined && m.cup !== cup) continue;
       const s = replay(m);
       if (!s.over) continue;
       for (const { p, place } of s.places) {
@@ -106,17 +106,17 @@ const Engine = (() => {
     return list.sort((a, b) => b.p - a.p || b.v - a.v || b.avg - a.avg);
   }
   const played = g => g.rounds.filter(m => m.cup === g.cup && replay(m).over).length;
-  // Vinnaren när turneringens antal rundor är spelat. target 0 betyder utan gräns.
-  const champion = g => g.target && played(g) >= g.target ? table(g, g.cup)[0] : null;
+  // Vinnaren när turneringens antal matcher är spelat. target 0 betyder att ingen turnering pågår.
+  const champion = g => g.target && played(g) >= g.target ? table(g, g.cup)[0] || null : null;
 
-  // Topplistan: vinster genom alla tider, och titlar från avslutade turneringar.
+  // Topplistan: vinster i alla matcher. cup 0 är fria matcher, övriga nummer är turneringar som kan ge en titel.
   function toplist(g) {
-    const all = table(g), cups = new Set(g.rounds.map(m => m.cup));
+    const all = table(g), cups = new Set(g.rounds.map(m => m.cup).filter(c => c > 0));
     for (const c of cups) {
       const w = c < g.cup ? table(g, c)[0] : champion(g);
       if (w) all.find(r => r.id === w.id).titles++;
     }
-    return all.sort((a, b) => b.v - a.v || b.titles - a.titles || a.sp - b.sp || b.avg - a.avg);
+    return all.sort((a, b) => b.v - a.v || a.sp - b.sp || b.avg - a.avg);
   }
   return { val, label, isDart, replay, checkout, points, table, played, champion, toplist };
 })();
