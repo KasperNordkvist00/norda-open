@@ -80,7 +80,7 @@ async function change(fn, args) {
 }
 
 /* ---------- Vyer ---------- */
-let view = 'home', open = null, tab = 'alla', mul = 1, typed = '', more = false, note = '', pick = null, opt = null;
+let view = 'home', open = null, tab = 'alla', mul = 1, typed = '', shown = '', more = false, note = '', pick = null, opt = null;
 const name = id => esc(G.players.find(p => p.id === id)?.name ?? '?');
 const round = () => G?.rounds.find(r => r.id === open);
 const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="set" data-k="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
@@ -105,6 +105,7 @@ function viewLanding() {
   <div><section><h2>Gå med</h2>${field('kod', 'Kod', 'Gå med', 12)}</section></div></main>`;
 }
 
+const ord = n => n + (n < 3 ? ':a' : ':e');
 const day = at => { const d = new Date(at * 1000); return d.toDateString() === new Date().toDateString() ? 'i dag' : d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }); };
 function rowFor(m) {
   const s = E.replay(m), when = m.at ? day(m.at) : '';
@@ -126,15 +127,15 @@ function viewHome() {
   const cell = (l, key, low) => { const r = best(key, low); return `<div><dt>${l}<b>${r ? esc(r.name) : ''}</b></dt><dd class="num">${r ? r[key] : '–'}</dd></div>`; };
   const ini = n => esc([...n.trim()].slice(0, 1).join('').toUpperCase());
   const key = all ? me.sort || 'v' : 'p', word = (r, k) => k === 'v' ? (r.v === 1 ? 'vinst' : 'vinster') : 'poäng';
-  const pod = [1, 0, 2].filter(i => rows[i]).map(i => { const r = rows[i]; return `<div class="p${i + 1}"><span class="num ini" aria-hidden="true">${ini(r.name)}</span><b>${esc(r.name)}</b><div class="step"><span class="num">${r[key]}</span><small>${word(r, key)}</small></div></div>`; }).join('');
+  const pod = [1, 0, 2].filter(i => rows[i]).map(i => { const r = rows[i]; return `<div class="p${i + 1}" data-act="player" data-id="${r.id}"><span class="num ini" aria-hidden="true">${ini(r.name)}</span><b>${esc(r.name)}</b><div class="step"><span class="num">${r[key]}</span><small>${word(r, key)}</small></div></div>`; }).join('');
   const tbl = !rows.length ? '<p class="soft">Listan fylls på när första matchen är klar.</p>'
-    : `${rows.length > 1 ? `<div class="pod" aria-hidden="true">${pod}</div>` : ''}<table><thead><tr><th></th><th>Spelare</th><th class="${key === 'v' ? 'k' : ''}">Vinster</th><th class="${key === 'p' ? 'k' : ''}">Poäng</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b><small>${r.sp} ${r.sp === 1 ? 'match' : 'matcher'}, snitt ${dec(r.avg)}</small>${all && r.titles ? `<small>${r.titles} ${r.titles === 1 ? 'turneringsvinst' : 'turneringsvinster'}</small>` : ''}</td><td class="${key === 'v' ? 'k' : ''}">${r.v}</td><td class="${key === 'p' ? 'k' : ''}">${r.p}</td></tr>`).join('')}</tbody></table>`;
+    : `${rows.length > 1 ? `<div class="pod" aria-hidden="true">${pod}</div>` : ''}<table><thead><tr><th></th><th>Spelare</th><th class="${key === 'v' ? 'k' : ''}">Vinster</th><th class="${key === 'p' ? 'k' : ''}">Poäng</th></tr></thead><tbody>${rows.map((r, i) => `<tr data-act="player" data-id="${r.id}"><td>${i + 1}</td><td><button class="nm" data-act="player" data-id="${r.id}">${esc(r.name)}</button><small>${r.sp} ${r.sp === 1 ? 'match' : 'matcher'}, snitt ${dec(r.avg)}</small>${all && r.titles ? `<small>${r.titles} ${r.titles === 1 ? 'turneringsvinst' : 'turneringsvinster'}</small>` : ''}</td><td class="${key === 'v' ? 'k' : ''}">${r.v}</td><td class="${key === 'p' ? 'k' : ''}">${r.p}</td></tr>`).join('')}</tbody></table>`;
   const sorter = all && rows.length > 1 ? `<div class="seg sort">${[['v', 'Flest vinster'], ['p', 'Flest poäng']].map(([v, l]) => `<button data-act="sort" data-v="${v}" aria-pressed="${key === v}">${l}</button>`).join('')}</div>` : '';
   const active = G.players.filter(p => !p.gone);
   return top(esc(G.name), head, `<button data-act="share">${note || 'Bjud in'}</button>`) + `<main class="wrap cols"><div>
   ${live.length ? `<section class="ms live"><h2>Pågår nu</h2>${live.map(rowFor).join('')}</section>` : ''}
   <section>${cupOn ? `<div class="seg" style="margin-bottom:12px">${[['alla', 'Topplista'], ['nu', 'Turnering']].map(([v, l]) => `<button data-act="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('')}</div>${sorter}${tbl}` : `<h2>Topplista</h2>${sorter}${tbl}`}
-    ${rows.length ? `<p class="soft hintp">${all ? 'Alla matcher räknas. Sist i en match ger 0 poäng, varje placering uppåt ger 1 till.' : 'Sist i matchen ger 0 poäng, varje placering uppåt ger 1 till.'}</p>` : ''}</section>
+    ${rows.length ? `<p class="soft hintp">${all ? 'Tryck på en spelare för att se alla placeringar. Sist i en match ger 0 poäng, varje placering uppåt ger 1 till.' : 'Sist i matchen ger 0 poäng, varje placering uppåt ger 1 till.'}</p>` : ''}</section>
   ${rows.length ? `<section><h2>${all ? 'Rekord' : 'Turneringens bästa'}</h2><dl class="best">${cell('Högsta kast', 'best')}${cell('Högsta utgång', 'out')}${cell('Minst pilar till noll', 'outDarts', true)}</dl></section>` : ''}
   </div><div>
   ${list.length ? `<section class="ms"><h2>Senaste matcherna</h2>${list.slice(0, more ? 200 : 6).map(rowFor).join('')}${list.length > 6 && !more ? '<button class="link" data-act="more">Visa fler</button>' : ''}</section>` : ''}
@@ -162,9 +163,9 @@ function viewNew() {
 
 /* ---------- Matchen ---------- */
 const PRE = { 1: '', 2: 'D', 3: 'T' };
-const keys = () => `<div class="keys m${mul}"><div class="mul">${[[2, 'Dubbel'], [3, 'Trippel']].map(([v, l]) => `<button class="x${v}" data-mul="${v}" aria-pressed="${mul === v}">${l}</button>`).join('')}</div>
+const keys = can => `<div class="keys m${mul}"><div class="mul">${[[2, 'Dubbel'], [3, 'Trippel']].map(([v, l]) => `<button class="x${v}" data-mul="${v}" aria-pressed="${mul === v}">${l}</button>`).join('')}</div>
   ${Array.from({ length: 20 }, (_, i) => `<button data-d="${i + 1},${mul}"><i>${PRE[mul]}</i>${i + 1}</button>`).join('')}
-  <div class="bull"><button data-d="25,1" ${mul > 1 ? 'disabled' : ''}>25</button><button data-d="25,2" ${mul > 2 ? 'disabled' : ''}>Bull</button><button class="miss" data-d="0,1">Miss</button></div></div>`;
+  <div class="bull"><button data-d="25,1" ${mul > 1 ? 'disabled' : ''}>25</button><button data-d="25,2" ${mul > 2 ? 'disabled' : ''}>Bull</button><button class="miss" data-d="0,1">Miss</button><button class="miss" data-act="undo" ${can ? '' : 'disabled'}>Ångra</button></div></div>`;
 const QUICK = [26, 41, 45, 60, 85, 100];
 const log = s => `<div class="log"><h2>Senaste kasten</h2>${s.log.length ? `<ul class="names">${s.log.slice(-7).reverse().map(l => `<li><span><b>${name(l.p)}</b> <span class="soft">${E.visit(l.turn[0]) ? '' : l.turn.map(E.label).join(' ')}</span></span><span class="num ${l.bust ? 'red' : ''}">${l.bust ? 'Bust' : l.sum}</span></li>`).join('')}</ul>` : '<p class="soft">Inga kast än.</p>'}</div>`;
 const sumPad = () => `<div class="quick">${QUICK.map(n => `<button data-act="quick" data-v="${n}">${n}</button>`).join('')}</div>
@@ -173,11 +174,14 @@ const sumPad = () => `<div class="quick">${QUICK.map(n => `<button data-act="qui
 
 function viewRound() {
   const m = round(), s = E.replay(m), n = m.players.length;
-  const cards = m.players.map(p => {
-    const on = !s.over && p === s.now, st = s.stats[p], place = s.done.indexOf(p) + 1, L = s.lastBy[p];
-    const avg = st.darts ? dec(st.pts / Math.max(1, st.darts - (on ? s.turn.length : 0)) * 3) : '–';
-    const last = !L ? (on && !m.darts.length ? 'Börjar' : '') : L.bust ? '<span class="bust">Bust</span>' : `Senast ${L.sum}`;
-    return `<div class="${on ? 'on' : ''}"><b>${name(p)}</b><div class="num">${place ? place + ':a' : on ? s.left : s.rem[p]}</div><small>${L ? last + (n > 2 && !on ? '' : `, snitt ${avg}`) : last || '&nbsp;'}</small></div>`;
+  const at = m.players.indexOf(s.now);
+  // Övriga i kastordning, så att den som står på tur alltid ligger först.
+  const queue = s.over ? [] : [...m.players.slice(at + 1), ...m.players.slice(0, at)];
+  const nextUp = queue.find(p => !s.done.includes(p));
+  const last = p => { const L = s.lastBy[p]; return !L ? '' : L.bust ? '<span class="bust">Bust</span>' : `Senast ${L.sum}`; };
+  const tiles = [...queue.filter(p => !s.done.includes(p)), ...s.done.filter(p => p !== s.now)].map(p => {
+    const place = s.done.indexOf(p) + 1;
+    return `<div class="${p === nextUp ? 'next' : ''} ${place ? 'out' : ''}">${p === nextUp ? '<em>Näst på tur</em>' : ''}<b>${name(p)}</b><div class="num">${place ? ord(place) : s.rem[p]}</div><small>${place ? 'Klar' : !s.lastBy[p] ? '' : s.lastBy[p].bust ? last(p) : '−' + s.lastBy[p].sum}</small></div>`;
   }).join('');
   let body;
   if (s.over) {
@@ -187,19 +191,36 @@ function viewRound() {
       ${m.mine ? '<button class="link" data-act="undo">Ångra sista kastet</button>' : ''}<button class="link" data-act="remove">Ta bort matchen</button></div>`;
   } else {
     const tip = E.checkout(s.left, 3 - s.turn.length, m.double), mode = !m.mine ? 'folj' : me.input === 'summa' && !s.turn.length ? 'summa' : 'siffror';
+    const st = s.stats[s.now], thrown = st.darts - s.turn.length;
     const L = s.last, t = tip ? tip.map(E.label).join(' ') : '';
     const slots = [0, 1, 2].map(i => s.turn[i] ? `<div class="num">${E.label(s.turn[i])}</div>` : tip && tip[i - s.turn.length] ? `<div class="num hint">${E.label(tip[i - s.turn.length])}</div>` : '<div></div>').join('');
-    body = (mode === 'summa' ? `<div class="typed"><span class="soft">${t ? `Väg ut: ${t}` : 'Summan av tre pilar'}</span><span class="num">${typed || '0'}</span></div>`
-        : `<div class="slots">${slots}<div class="num sum">${s.turn.reduce((a, d) => a + E.val(d), 0)}</div></div>`)
+    const turnKey = m.id + s.now + s.log.length, fresh = turnKey !== shown && s.log.length > 0; shown = turnKey;
+    body = `<div class="now ${fresh ? 'fresh' : ''}"><div class="who"><span>${m.darts.length ? 'Kastar nu' : 'Börjar'}</span><b>${name(s.now)}</b><small>${thrown ? `${last(s.now)}, snitt ${dec(st.pts / thrown * 3)}` : '&nbsp;'}</small></div><div class="num">${s.left}</div>
+      ${mode === 'summa' ? `<div class="typed"><span>${t ? `Väg ut: ${t}` : 'Summan av tre pilar'}</span><span class="num">${typed || '0'}</span></div>`
+        : `<div class="slots">${slots}<div class="num sum">${s.turn.reduce((a, d) => a + E.val(d), 0)}</div></div>`}</div>
+      <div class="tiles ${n === 2 ? 'one' : n === 3 ? 'two' : ''}">${tiles}</div>`
       + `<p class="sr" role="status">${L && !s.turn.length ? `${name(L.p)} ${L.bust ? 'bust' : L.sum}. ${name(s.now)} kastar.` : ''}</p>
-      <div class="mid">${mode === 'summa' ? sumPad() : mode === 'siffror' ? keys() : log(s)}</div>
-      ${m.mine ? `<div class="acts"><button data-act="undo" ${m.darts.length ? '' : 'disabled'}>Ångra</button><button data-act="input" data-v="${mode === 'summa' ? 'siffror' : 'summa'}" ${s.turn.length ? 'disabled' : ''}>${mode === 'summa' ? 'Pil för pil' : 'Hela kastet'}</button></div>
+      <div class="mid">${mode === 'summa' ? sumPad() : mode === 'siffror' ? keys(m.darts.length) : log(s)}</div>
+      ${m.mine ? `${mode === 'summa' ? `<div class="acts single"><button data-act="undo" ${m.darts.length ? '' : 'disabled'}>Ångra</button></div>` : ''}
         ${s.done.length ? '<button class="link" data-act="end">Avsluta matchen nu</button>' : ''}`
         : '<div class="acts two"><button data-act="take">Räkna här i stället</button><button data-act="remove">Ta bort</button></div>'}`;
   }
-  return `<div class="match"><div class="bar"><button data-act="home">Topplista</button><span>${offline ? 'Ingen kontakt' : m.mine || s.over ? `${m.start} ${outText(m.double)}` : 'Du följer live'}</span></div>
-    <div class="pl ${n > 2 ? 'many' : ''}">${cards}</div>${body}</div>`;
+  const mid = m.mine && !s.over ? `<button data-act="input" data-v="${me.input === 'summa' ? 'siffror' : 'summa'}" ${s.turn.length ? 'disabled' : ''}>${me.input === 'summa' ? 'Pil för pil' : 'Hela kastet'}</button>` : '';
+  return `<div class="match"><div class="bar"><button data-act="home">Topplista</button><span>${offline ? 'Ingen kontakt' : m.mine || s.over ? `${m.start} ${outText(m.double)}` : 'Du följer live'}</span>${mid}</div>${body}</div>`;
 }
+
+/* ---------- En spelares sida ---------- */
+function viewPlayer() {
+  const id = open, r = E.toplist(G).find(x => x.id === id);
+  const games = G.rounds.map(m => ({ m, s: E.replay(m) })).filter(x => x.s.over && x.m.players.includes(id)).reverse()
+    .map(({ m, s }) => ({ m, n: m.players.length, place: s.places.find(x => x.p === id).place, win: s.winner }));
+  const max = Math.max(...games.map(g => g.place)), count = Array.from({ length: max }, (_, i) => games.filter(g => g.place === i + 1).length), most = Math.max(...count);
+  return top(name(id), `<div class="facts">${[[r.v, r.v === 1 ? 'vinst' : 'vinster'], [r.p, 'poäng'], [r.sp, r.sp === 1 ? 'match' : 'matcher'], [dec(r.avg), 'snitt']].map(([v, l]) => `<div><span class="num">${v}</span><small>${l}</small></div>`).join('')}</div>`, '<button data-act="home">Topplista</button>')
+    + `<main class="wrap cols"><div><section><h2>Placeringar</h2><div class="bars">${count.map((c, i) => `<div><span>${ord(i + 1)}</span><span class="track"><span class="b${i + 1}" style="width:${c / most * 100}%"></span></span><b>${c}</b></div>`).join('')}</div></section>
+    <section><h2>Bästa siffror</h2><dl class="best"><div><dt>Högsta kast</dt><dd class="num">${r.best || '–'}</dd></div><div><dt>Högsta utgång</dt><dd class="num">${r.out || '–'}</dd></div><div><dt>Minst pilar till noll</dt><dd class="num">${r.outDarts || '–'}</dd></div></dl></section></div>
+    <div><section class="games"><h2>Match för match</h2>${games.map(g => `<button data-act="open" data-id="${g.m.id}"><span class="num b${g.place}">${ord(g.place)}</span><span><b>av ${g.n} spelare</b><small>${g.place === 1 ? 'mot ' + g.m.players.filter(p => p !== id).map(name).join(', ') : name(g.win) + ' vann'}${g.m.at ? ', ' + day(g.m.at) : ''}</small></span><span class="pts">+${E.points(g.n, g.place)} p</span></button>`).join('')}</section></div></main>`;
+}
+
 // Ett helt kast på en gång. Går summan jämnt ut frågar vi hur många pilar det tog.
 function enterSum(v) {
   const m = round(); if (!m?.mine) return;
@@ -222,9 +243,10 @@ function enterSum(v) {
 function render(up) {
   const f = document.activeElement?.id, vals = [...app.querySelectorAll('input')].map(i => [i.id, i.value, i.selectionStart]);
   if (view === 'round' && !round()) view = 'home';
+  if (view === 'player' && !(G && E.table(G).some(r => r.id === open))) view = 'home';
   document.title = G ? G.name : 'Norda Open';
   app.innerHTML = !code || missing ? viewLanding() : !G ? top('Norda Open', `<p>${offline ? 'Försöker igen strax.' : 'Hämtar topplistan.'}</p>`)
-    : view === 'round' ? viewRound() : view === 'new' ? viewNew() : viewHome();
+    : view === 'round' ? viewRound() : view === 'player' ? viewPlayer() : view === 'new' ? viewNew() : viewHome();
   for (const [id, v, at] of vals) { const i = document.getElementById(id); if (i) { i.value = v; if (f === id) { i.focus(); i.setSelectionRange(at, at); } } }
   if (up) scrollTo(0, 0);
 }
@@ -248,7 +270,7 @@ function score(fn) { const m = round(); if (!m?.mine) return; fn(m); pending[m.i
 
 const acts = {
   enter(b) { enter(b.dataset.id); }, leave() { enter(''); },
-  home() { go('home'); }, open(b) { go('round', b.dataset.id); }, tab(b) { tab = b.dataset.v; render(); },
+  home() { go('home'); }, open(b) { go('round', b.dataset.id); }, player(b) { go('player', b.dataset.id); }, tab(b) { tab = b.dataset.v; render(); },
   new() {
     const last = G.rounds.at(-1);
     pick = last ? [...last.players.slice(1), last.players[0]] : G.players.filter(p => !p.gone).slice(0, 10).map(p => p.id);
