@@ -15,6 +15,12 @@ a.deepStrictEqual(s.places.map(x => x.p + x.place), ['b1', 'a2', 'c3']);
 s = E.replay(M(['a', 'b', 'c'], [[20, 2]], { start: 40 }, { ended: true })); a.deepStrictEqual(s.places.map(x => x.place), [1, 2, 2]);
 s = E.replay(M(['a', 'b'], [z], {}, { ended: true })); a(!s.over);
 for (const d of [[21, 1], [25, 3], [0, 2], ['<b>', 1], [20], null, [1.5, 1]]) a(!E.isDart(d));
+// Hela kast: 60+60+60 på en gång, bust, och utgång på två pilar
+s = E.replay(M(['a', 'b'], [[180, 0], [60, 0], [121, -3]])); a(s.over && s.winner === 'a' && s.stats.a.darts === 6 && s.stats.a.out === 121);
+s = E.replay(M(['a', 'b'], [[60, 0]], { start: 40 })); a(s.last.bust && s.rem.a === 40 && s.now === 'b' && s.lastBy.a.bust);
+s = E.replay(M(['a', 'b'], [[40, -2]], { start: 40 })); a(s.over && s.stats.a.outDarts === 2);
+a(E.isDart([180, 0]) && E.isDart([40, -2]) && !E.isDart([181, 0]) && !E.isDart([40, -4]) && E.impossible(179) && !E.impossible(177));
+for (let v = 0; v <= 180; v++) { const F = [0]; for (let i = 1; i <= 20; i++) F.push(i, 2 * i, 3 * i); F.push(25, 50); a.strictEqual(E.impossible(v), !F.some(x => F.some(y => F.includes(v - x - y)))); }
 // Turnering på två rundor, sedan en ny. Topplistan räknar alla.
 const R = (cup, nr, players) => ({ cup, nr, ...M(players, [[20, 2]], { start: 40 }, { ended: true }) });
 const g = { cup: 1, target: 2, players: 'abc'.split('').map(id => ({ id, name: id })), rounds: [R(1, 1, ['a', 'b', 'c'])] };

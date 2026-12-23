@@ -1,28 +1,30 @@
 // Regler, ställning och topplista. Ingen DOM här, så att allt går att testa med node.
 // En match sparar bara kastade pilar ([siffra, multipel]); allt annat räknas fram.
 const Engine = (() => {
-  const val = d => d[0] * d[1];
-  const label = ([n, m]) => n === 0 ? 'Miss' : n === 25 ? (m === 2 ? 'Bull' : '25') : (m === 3 ? 'T' : m === 2 ? 'D' : '') + n;
+  // [siffra, 1-3] är en pil. [summa, 0] är ett helt kast på tre pilar, [summa, -k] ett kast som gick ut på k pilar.
+  const visit = d => d[1] <= 0;
+  const val = d => visit(d) ? d[0] : d[0] * d[1];
+  const label = ([n, m]) => m <= 0 ? String(n) : n === 0 ? 'Miss' : n === 25 ? (m === 2 ? 'Bull' : '25') : (m === 3 ? 'T' : m === 2 ? 'D' : '') + n;
 
   const isDart = d => Array.isArray(d) && d.length === 2 && Number.isInteger(d[0]) && Number.isInteger(d[1]) &&
-    (d[0] === 0 ? d[1] === 1 : d[0] === 25 ? d[1] === 1 || d[1] === 2 : d[0] >= 1 && d[0] <= 20 && d[1] >= 1 && d[1] <= 3);
+    (d[1] <= 0 ? d[1] >= -3 && d[0] >= 0 && d[0] <= 180 : d[0] === 0 ? d[1] === 1 : d[0] === 25 ? d[1] === 1 || d[1] === 2 : d[0] >= 1 && d[0] <= 20 && d[1] >= 1 && d[1] <= 3);
 
   // m: {players:[id], darts:[[n,m]], start, double, ended}. Matchen slutar när en är kvar, eller när någon avslutar den.
   function replay(m) {
     const n = m.players.length;
-    const s = { rem: {}, stats: {}, done: [], cur: 0, over: false, winner: null, places: [], turn: [], last: null };
+    const s = { rem: {}, stats: {}, done: [], cur: 0, over: false, winner: null, places: [], turn: [], last: null, lastBy: {} };
     for (const p of m.players) { s.rem[p] = m.start; s.stats[p] = { pts: 0, darts: 0, best: 0, out: 0, outDarts: 0 }; }
     const next = () => { do s.cur = (s.cur + 1) % n; while (s.done.includes(m.players[s.cur])); s.turn = []; };
     for (const d of m.darts) {
       if (s.over) break;
       const p = m.players[s.cur], st = s.stats[p];
-      s.turn.push(d); st.darts++;
+      s.turn.push(d); st.darts += visit(d) ? -d[1] || 3 : 1;
       const sum = s.turn.reduce((a, x) => a + val(x), 0);
       const left = s.rem[p] - sum;
-      const out = left === 0 && (!m.double || d[1] === 2);
+      const out = left === 0 && (!m.double || d[1] === 2 || d[1] < 0);
       const bust = !out && (left < 0 || left === 0 || (m.double && left === 1));
-      if (!out && !bust && s.turn.length < 3) continue;
-      s.last = { p, turn: s.turn, sum: bust ? 0 : sum, bust, out };
+      if (!out && !bust && !visit(d) && s.turn.length < 3) continue;
+      s.last = s.lastBy[p] = { p, turn: s.turn, sum: bust ? 0 : sum, bust, out };
       if (bust) { next(); continue; }
       const before = s.rem[p];
       s.rem[p] = left; st.pts += sum; st.best = Math.max(st.best, sum);
@@ -81,6 +83,9 @@ const Engine = (() => {
     return memo[key] = res ? res.path : null;
   }
 
+  // Summor som inte går att få på tre pilar.
+  const impossible = n => n > 180 || [163, 166, 169, 172, 173, 175, 176, 178, 179].includes(n);
+
   // Sist ger 0 poäng, varje placering uppåt ger 1 till.
   const points = (n, place) => n - place;
 
@@ -118,6 +123,6 @@ const Engine = (() => {
     }
     return all.sort((a, b) => b.v - a.v || a.sp - b.sp || b.avg - a.avg);
   }
-  return { val, label, isDart, replay, checkout, points, table, played, champion, toplist };
+  return { val, label, visit, impossible, isDart, replay, checkout, points, table, played, champion, toplist };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
