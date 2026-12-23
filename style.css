@@ -197,3 +197,5 @@ dialog .row p{font-size:15px;margin-bottom:8px}dialog .err{color:#ffb3ae}
 section .link+.link{margin-left:18px}
 .now .slots .lay{border-style:dotted;opacity:.8}
 .now .slots .sum{line-height:1;align-content:center;text-align:center}.now .slots .sum small{font:600 11.5px/1 Barlow,sans-serif;white-space:nowrap}
+.live .gang button+button{border:0;margin:0}.live .gang button:first-child{margin:0}
+.bar .bin{padding:0;width:42px;display:grid;place-items:center}.bin svg{width:21px;height:21px;fill:none;stroke:var(--soft);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}

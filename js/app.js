@@ -133,7 +133,7 @@ function viewHome() {
   const sorter = all && rows.length > 1 ? `<div class="seg sort">${[['v', 'Flest vinster'], ['p', 'Flest poäng']].map(([v, l]) => `<button data-act="sort" data-v="${v}" aria-pressed="${key === v}">${l}</button>`).join('')}</div>` : '';
   const active = G.players.filter(p => !p.gone);
   return top(esc(G.name), head, `<button data-act="share">${note || 'Bjud in'}</button>`) + `<main class="wrap cols"><div>
-  ${live.length ? `<section class="ms live"><h2>Pågår nu</h2>${live.map(rowFor).join('')}</section>` : ''}
+  ${live.length ? `<section class="ms live"><h2>Pågår nu</h2>${live.map(m => `<div class="gang">${rowFor(m)}<button data-act="remove" data-id="${m.id}" aria-label="Ta bort matchen mellan ${m.players.map(name).join(', ')}">Ta bort</button></div>`).join('')}</section>` : ''}
   <section>${cupOn ? `<div class="seg" style="margin-bottom:12px">${[['alla', 'Topplista'], ['nu', 'Turnering']].map(([v, l]) => `<button data-act="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('')}</div>${sorter}${tbl}` : `<h2>Topplista</h2>${sorter}${tbl}`}
     ${rows.length ? `<p class="soft hintp">${all ? 'Tryck på en spelare för att se alla placeringar. Sist i en match ger 0 poäng, varje placering uppåt ger 1 till.' : 'Sist i matchen ger 0 poäng, varje placering uppåt ger 1 till.'}</p>` : ''}</section>
   ${rows.length ? `<section><h2>${all ? 'Rekord' : 'Turneringens bästa'}</h2><dl class="best">${cell('Högsta kast', 'best')}${cell('Högsta utgång', 'out')}${cell('Minst pilar till noll', 'outDarts', true)}</dl></section>` : ''}
@@ -206,7 +206,7 @@ function viewRound() {
         : '<div class="acts two"><button data-act="take">Räkna här i stället</button><button data-act="remove">Ta bort</button></div>'}`;
   }
   const mid = m.mine && !s.over ? `<button data-act="input" data-v="${me.input === 'summa' ? 'siffror' : 'summa'}" ${s.turn.length ? 'disabled' : ''}>${me.input === 'summa' ? 'Pil för pil' : 'Hela kastet'}</button>` : '';
-  return `<div class="match"><div class="bar"><button data-act="home">Topplista</button><span>${offline ? 'Ingen kontakt' : m.mine || s.over ? `${m.start} ${outText(m.double)}` : 'Du följer live'}</span>${mid}</div>${body}</div>`;
+  return `<div class="match"><div class="bar"><button data-act="home">Topplista</button><span>${offline ? 'Ingen kontakt' : m.mine || s.over ? `${m.start} ${outText(m.double)}` : 'Du följer live'}</span>${m.mine && !s.over ? '<button class="bin" data-act="remove" aria-label="Ta bort matchen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg></button>' : ''}${mid}</div>${body}</div>`;
 }
 
 /* ---------- En spelares sida ---------- */
@@ -337,7 +337,10 @@ const acts = {
   undo() { score(m => { if (m.ended) m.ended = false; else m.darts.pop(); }); },
   end() { ask('Avsluta matchen? De som är kvar placeras efter lägst poäng kvar.', 'Avsluta', 'Spela vidare', () => score(m => { m.ended = true; })); },
   take() { const id = open; ask('Räkna matchen på den här telefonen? Den andra slutar räkna.', 'Räkna här', 'Fortsätt följa', () => change('take', { p_id: id, p_device: me.device })); },
-  remove() { const id = open; ask('Ta bort matchen? Den försvinner för alla och går inte att få tillbaka.', 'Ta bort', 'Behåll', () => change('remove', { p_id: id })); },
+  remove(b) {
+    const id = b.dataset.id || open, m = G.rounds.find(r => r.id === id); if (!m) return;
+    ask(E.replay(m).over ? 'Ta bort matchen? Den försvinner för alla, och vinsten och poängen räknas inte längre.' : 'Ta bort den pågående matchen? Den försvinner för alla och går inte att få tillbaka.', 'Ta bort', 'Behåll', () => change('remove', { p_id: id }));
+  },
   async share() {
     const url = location.origin + location.pathname + '?g=' + code;
     try {
