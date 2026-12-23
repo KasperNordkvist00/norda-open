@@ -40,4 +40,16 @@ for (const dbl of [true, false]) for (let r = 1; r <= 180; r++) for (const k of 
 a(E.checkout(170, 3, true) && E.checkout(180, 3, false));
 for (const r of [1, 159, 162, 163, 165, 166, 168, 169, 171]) a(!E.checkout(r, 3, true));
 a.strictEqual(E.checkout(40, 3, true).map(E.label).join(), 'D20');
+// Råden: går det att gå ut så går förslaget ut, med rätt sista pil. Annars läggs ett tal upp som går att gå ut på.
+const adv = (r, k, d = true) => { const a = E.advice(r, k, d); return a && a.path.map(E.label).join(' ') + (a.left ? ' >' + a.left : ''); };
+for (const dbl of [true, false]) for (let r = 1; r <= 180; r++) for (const k of [1, 2, 3]) {
+  if (dbl && r === 1) continue;
+  const p = E.advice(r, k, dbl), can = E.checkout(r, k, dbl);
+  a(p && p.path.length <= k && p.path.reduce((x, d) => x + E.val(d), 0) + p.left === r, `${r}/${k}`);
+  a.strictEqual(p.left === 0, !!can, `${r}/${k}/${dbl}`);
+  if (dbl && !p.left) a(p.path.at(-1)[1] === 2);
+  if (dbl) a(p.left !== 1);
+}
+for (const [r, w] of Object.entries({ 170: 'T20 T20 Bull', 167: 'T20 T19 Bull', 161: 'T20 T17 Bull', 160: 'T20 T20 D20', 141: 'T20 T19 D12', 135: 'Bull T15 D20', 121: 'T20 T11 D14', 120: 'T20 20 D20', 100: 'T20 D20', 97: 'T19 D20', 81: 'T19 D12', 60: '20 D20', 40: 'D20', 32: 'D16' })) a.strictEqual(adv(+r, 3), w);
+a.strictEqual(adv(118, 2), 'T20 18 >40');
 console.log('OK');

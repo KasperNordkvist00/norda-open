@@ -84,6 +84,20 @@ const Engine = (() => {
     return memo[key] = res ? res.path : null;
   }
 
+  // Vad man bör sikta på, som proffsen: varje val räknar med vad en miss lämnar kvar (tools/checkout.js).
+  // left är 0 om förslaget går ut, annars vad man lägger upp till nästa kast.
+  const TARGETS = typeof AIM !== 'undefined' ? AIM : require('./checkout.js');
+  function advice(r, darts, dbl) {
+    const path = [];
+    for (let k = darts; k > 0 && r > 0 && r <= 180; k--) {
+      const c = TARGETS[+dbl][k - 1].charCodeAt(r) - 48;
+      if (c < 0) break;
+      const d = c >= 60 ? [25, c - 59] : [Math.floor(c / 3) + 1, c % 3 + 1];
+      path.push(d); r -= val(d);
+    }
+    return path.length ? { path, left: r } : null;
+  }
+
   // Summor som inte går att få på tre pilar.
   const impossible = n => n > 180 || [163, 166, 169, 172, 173, 175, 176, 178, 179].includes(n);
 
@@ -124,6 +138,6 @@ const Engine = (() => {
     }
     return all.sort((a, b) => b[by] - a[by] || (by === 'v' ? b.p - a.p : b.v - a.v) || b.avg - a.avg);
   }
-  return { val, label, visit, impossible, isDart, replay, checkout, points, table, played, champion, toplist };
+  return { val, label, visit, impossible, isDart, replay, checkout, advice, points, table, played, champion, toplist };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

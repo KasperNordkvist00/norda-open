@@ -190,14 +190,14 @@ function viewRound() {
       <button class="go" data-act="rematch">Spela igen</button><button class="go line" data-act="home">Till topplistan</button>
       ${m.mine ? '<button class="link" data-act="undo">Ångra sista kastet</button>' : ''}<button class="link" data-act="remove">Ta bort matchen</button></div>`;
   } else {
-    const tip = E.checkout(s.left, 3 - s.turn.length, m.double), mode = !m.mine ? 'folj' : me.input === 'summa' && !s.turn.length ? 'summa' : 'siffror';
+    const adv = E.advice(s.left, 3 - s.turn.length, m.double), tip = adv?.path, mode = !m.mine ? 'folj' : me.input === 'summa' && !s.turn.length ? 'summa' : 'siffror';
     const st = s.stats[s.now], thrown = st.darts - s.turn.length;
     const L = s.last, t = tip ? tip.map(E.label).join(' ') : '';
-    const slots = [0, 1, 2].map(i => s.turn[i] ? `<div class="num">${E.label(s.turn[i])}</div>` : tip && tip[i - s.turn.length] ? `<div class="num hint">${E.label(tip[i - s.turn.length])}</div>` : '<div></div>').join('');
+    const slots = [0, 1, 2].map(i => s.turn[i] ? `<div class="num">${E.label(s.turn[i])}</div>` : tip && tip[i - s.turn.length] ? `<div class="num hint ${adv.left ? 'lay' : ''}">${E.label(tip[i - s.turn.length])}</div>` : '<div></div>').join('');
     const turnKey = m.id + s.now + s.log.length, fresh = turnKey !== shown && s.log.length > 0; shown = turnKey;
     body = `<div class="now ${fresh ? 'fresh' : ''}"><div class="who"><span>${m.darts.length ? 'Kastar nu' : 'Börjar'}</span><b>${name(s.now)}</b><small>${thrown ? `${last(s.now)}, snitt ${dec(st.pts / thrown * 3)}` : '&nbsp;'}</small></div><div class="num">${s.left}</div>
-      ${mode === 'summa' ? `<div class="typed"><span>${t ? `Väg ut: ${t}` : 'Summan av tre pilar'}</span><span class="num">${typed || '0'}</span></div>`
-        : `<div class="slots">${slots}<div class="num sum">${s.turn.reduce((a, d) => a + E.val(d), 0)}</div></div>`}</div>
+      ${mode === 'summa' ? `<div class="typed"><span>${t ? adv.left ? `Lägg upp ${adv.left}: ${t}` : `Väg ut: ${t}` : 'Summan av tre pilar'}</span><span class="num">${typed || '0'}</span></div>`
+        : `<div class="slots">${slots}<div class="num sum">${s.turn.reduce((a, d) => a + E.val(d), 0)}${adv?.left ? `<small>lägg upp ${adv.left}</small>` : ''}</div></div>`}</div>
       <div class="tiles ${n === 2 ? 'one' : n === 3 ? 'two' : ''}">${tiles}</div>`
       + `<p class="sr" role="status">${L && !s.turn.length ? `${name(L.p)} ${L.bust ? 'bust' : L.sum}. ${name(s.now)} kastar.` : ''}</p>
       <div class="mid">${mode === 'summa' ? sumPad() : mode === 'siffror' ? keys(m.darts.length) : log(s)}</div>

@@ -195,3 +195,5 @@ button.nm{display:block;width:100%;min-height:0;padding:0;background:none;border
 .danger,dialog .danger:not(.go){background:none;border:2px solid var(--red);color:#ffb3ae}
 dialog .row p{font-size:15px;margin-bottom:8px}dialog .err{color:#ffb3ae}
 section .link+.link{margin-left:18px}
+.now .slots .lay{border-style:dotted;opacity:.8}
+.now .slots .sum{line-height:1;align-content:center;text-align:center}.now .slots .sum small{font:600 11.5px/1 Barlow,sans-serif;white-space:nowrap}
