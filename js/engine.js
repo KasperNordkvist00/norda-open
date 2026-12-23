@@ -9,16 +9,19 @@ const Engine = (() => {
   const isDart = d => Array.isArray(d) && d.length === 2 && Number.isInteger(d[0]) && Number.isInteger(d[1]) &&
     (d[1] <= 0 ? d[1] >= -3 && d[0] >= 0 && d[0] <= 180 : d[0] === 0 ? d[1] === 1 : d[0] === 25 ? d[1] === 1 || d[1] === 2 : d[0] >= 1 && d[0] <= 20 && d[1] >= 1 && d[1] <= 3);
 
-  // m: {players:[id], darts:[[n,m]], start, double, ended}. Matchen slutar när en är kvar, eller när någon avslutar den.
+  // sets och legs är "bäst av", bara för två spelare. Startaren växlar varje leg, och varje nytt set börjar av den andra.
+  // m: {players:[id], darts:[[n,m]], start, double, ended, sets, legs}. Matchen slutar när en är kvar, eller när någon avslutar den.
   function replay(m) {
     const n = m.players.length;
-    const s = { rem: {}, stats: {}, done: [], cur: 0, over: false, winner: null, places: [], turn: [], last: null, lastBy: {}, log: [] };
-    for (const p of m.players) { s.rem[p] = m.start; s.stats[p] = { pts: 0, darts: 0, best: 0, out: 0, outDarts: 0 }; }
+    const long = n === 2 && ((m.sets || 1) > 1 || (m.legs || 1) > 1), needS = ((m.sets || 1) + 1) / 2, needL = ((m.legs || 1) + 1) / 2;
+    const s = { long, sets: {}, legs: {}, setLog: [], legDarts: {}, rem: {}, stats: {}, done: [], cur: 0, over: false, winner: null, places: [], turn: [], last: null, lastBy: {}, log: [] };
+    for (const p of m.players) { s.sets[p] = s.legs[p] = s.legDarts[p] = 0; s.rem[p] = m.start; s.stats[p] = { pts: 0, darts: 0, best: 0, out: 0, outDarts: 0 }; }
     const next = () => { do s.cur = (s.cur + 1) % n; while (s.done.includes(m.players[s.cur])); s.turn = []; };
     for (const d of m.darts) {
       if (s.over) break;
       const p = m.players[s.cur], st = s.stats[p];
-      s.turn.push(d); st.darts += visit(d) ? -d[1] || 3 : 1;
+      const used = visit(d) ? -d[1] || 3 : 1;
+      s.turn.push(d); st.darts += used; s.legDarts[p] += used;
       const sum = s.turn.reduce((a, x) => a + val(x), 0);
       const left = s.rem[p] - sum;
       const out = left === 0 && (!m.double || d[1] === 2 || d[1] < 0);
@@ -30,7 +33,19 @@ const Engine = (() => {
       const before = s.rem[p];
       s.rem[p] = left; st.pts += sum; st.best = Math.max(st.best, sum);
       if (out) {
-        st.out = before; st.outDarts = st.darts; s.done.push(p);
+        st.out = Math.max(st.out, before); st.outDarts = Math.min(st.outDarts || Infinity, s.legDarts[p]);
+        if (long) {
+          s.legs[p]++; s.last.leg = true;
+          if (s.legs[p] === needL) {
+            s.setLog.push({ ...s.legs }); s.sets[p]++; s.last.set = true;
+            for (const q of m.players) s.legs[q] = 0;
+            if (s.sets[p] === needS) { s.done.push(p); s.over = true; continue; }
+          }
+          for (const q of m.players) { s.rem[q] = m.start; s.legDarts[q] = 0; }
+          s.cur = (s.setLog.length + m.players.reduce((x, q) => x + s.legs[q], 0)) % n; s.turn = [];
+          continue;
+        }
+        s.done.push(p);
         if (s.done.length >= n - 1) { s.over = true; continue; }
       }
       next();
@@ -101,6 +116,13 @@ const Engine = (() => {
   // Summor som inte går att få på tre pilar.
   const impossible = n => n > 180 || [163, 166, 169, 172, 173, 175, 176, 178, 179].includes(n);
 
+  // Resultatet i siffror, t.ex. 2–1: set om det spelades i set, annars legs.
+  function score(m, s, a = m.players[0]) {
+    if (!s.long) return '';
+    const b = m.players.find(p => p !== a), x = (m.sets || 1) > 1 ? s.sets : s.over ? s.setLog[0] : s.legs;
+    return `${x[a]}–${x[b]}`;
+  }
+
   // Sist ger 0 poäng, varje placering uppåt ger 1 till.
   const points = (n, place) => n - place;
 
@@ -152,6 +174,6 @@ const Engine = (() => {
     }
     return all.sort((a, b) => b[by] - a[by] || (by === 'v' ? b.p - a.p : b.v - a.v) || b.avg - a.avg);
   }
-  return { val, label, visit, impossible, isDart, replay, checkout, advice, points, table, played, champion, toplist, hits };
+  return { val, label, visit, impossible, isDart, replay, score, checkout, advice, points, table, played, champion, toplist, hits };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

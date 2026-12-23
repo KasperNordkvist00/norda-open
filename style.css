@@ -211,3 +211,12 @@ section .link+.link{margin-left:18px}
 .heat .facts .num{font-size:34px}.heat .facts small{color:var(--soft);font-size:14px}
 .heat .sub{font-size:20px;margin:22px 0 0}.heat .names li{padding:8px 0}
 .heat summary{padding:12px 0;cursor:pointer;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+
+/* Set och legs */
+.sl{margin-left:12px;font-weight:600;white-space:nowrap}.sl b{display:inline!important;font:800 20px/1 "Barlow Condensed","Arial Narrow",sans-serif!important;margin:0 9px 0 2px}
+.who span:first-child .sl{display:inline;font-size:15px}
+.tiles .sl{position:absolute;right:4px;top:5px;font-size:14px;color:var(--ink)}
+.legmsg{background:var(--green);color:#fff;border-radius:12px;text-align:center;padding:7px 12px;margin-top:6px;font-size:18px}
+.done .res{font-size:64px;line-height:1;margin-top:8px}
+.setrow{display:flex;justify-content:center;gap:8px;margin-top:16px}.setrow div{background:var(--card);border-radius:12px;padding:8px 18px}
+.setrow small{display:block;font-size:14px;color:var(--soft)}.setrow b{font:800 28px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}

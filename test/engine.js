@@ -56,4 +56,15 @@ a.strictEqual(adv(118, 2), 'T20 18 >40');
 const hg = { players: [], rounds: [M(['a', 'b'], [T20, T20, [5, 1], [1, 1], z, [25, 2], [60, 0], [19, 3]])] };
 a.deepStrictEqual(E.hits(hg, 'a'), { n: 3, field: { '20,3': 2, '5,1': 1 }, sums: 1 });
 a.deepStrictEqual(E.hits(hg, 'b'), { n: 4, field: { '1,1': 1, '0,1': 1, '25,2': 1, '19,3': 1 }, sums: 0 });
+// Bäst av 3 set, bäst av 3 legs. 40 ut på D20: ett leg är en pil.
+const L = (...w) => { const p = ['a', 'b'], d = []; for (const x of w) { for (let g = 0; ; g++) { const r = E.replay(lm(d)); if (r.now === x) { d.push([20, 2]); break; } d.push(z, z, z); } } return d; };
+const lm = (darts, o) => ({ players: ['a', 'b'], darts, start: 40, double: true, sets: 3, legs: 3, ...o });
+s = E.replay(lm(L('a'))); a(s.legs.a === 1 && s.now === 'b' && s.rem.a === 40 && !s.over && s.last.leg && !s.last.set);
+s = E.replay(lm(L('a', 'a'))); a(s.sets.a === 1 && s.legs.a === 0 && s.now === 'b' && s.last.set, 'set 2 börjar av b');
+s = E.replay(lm(L('a', 'b', 'b'))); a(s.sets.b === 1 && s.now === 'b' && s.setLog[0].a === 1);
+s = E.replay(lm(L('a', 'a', 'b', 'b', 'a', 'b', 'a'))); a(s.over && s.winner === 'a' && E.score(lm([]), s, 'a') === '2–1' && s.setLog.length === 3 && s.places[1].p === 'b' && s.places[1].place === 2);
+a(s.stats.a.outDarts <= 4 && s.stats.a.out === 40);
+s = E.replay(lm(L('b', 'b', 'b', 'b'))); a(s.over && s.winner === 'b' && s.sets.b === 2 && s.sets.a === 0);
+{ const o = { sets: 1 }; let d = []; for (const x of ['a', 'b', 'a']) { while (E.replay(lm(d, o)).now !== x) d.push(z, z, z); d.push([20, 2]); } s = E.replay(lm(d, o)); a(s.over && E.score(lm(d, o), s, 'a') === '2–1'); }
+{ const g2 = { cup: 1, target: 0, players: [{ id: 'a', name: 'a' }, { id: 'b', name: 'b' }], rounds: [{ cup: 0, ...lm(L('a', 'a', 'a', 'a')) }] }; const q = E.toplist(g2); a(q[0].id === 'a' && q[0].v === 1 && q[0].p === 1 && q[1].sp === 1); }
 console.log('OK');

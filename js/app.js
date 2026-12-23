@@ -109,8 +109,8 @@ const ord = n => n + (n < 3 ? ':a' : ':e');
 const day = at => { const d = new Date(at * 1000); return d.toDateString() === new Date().toDateString() ? 'i dag' : d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }); };
 function rowFor(m) {
   const s = E.replay(m), when = m.at ? day(m.at) : '';
-  if (s.over) return `<button data-act="open" data-id="${m.id}"><span><b>${name(s.winner)}</b> vann <span class="soft wraps">mot ${s.places.slice(1).map(x => name(x.p)).join(', ')}</span></span><span class="soft">${when}</span></button>`;
-  return `<button data-act="open" data-id="${m.id}"><span><b>${m.players.map(p => `${name(p)} ${s.done.includes(p) ? 'ute' : s.rem[p]}`).join(', ')}</b></span><span class="soft">${m.mine ? 'Fortsätt' : 'Följ'}</span></button>`;
+  if (s.over) return `<button data-act="open" data-id="${m.id}"><span><b>${name(s.winner)}</b> vann ${s.long ? E.score(m, s, s.winner) + ' ' : ''}<span class="soft wraps">mot ${s.places.slice(1).map(x => name(x.p)).join(', ')}</span></span><span class="soft">${when}</span></button>`;
+  return `<button data-act="open" data-id="${m.id}"><span><b>${m.players.map(p => `${name(p)} ${s.done.includes(p) ? 'ute' : s.rem[p]}`).join(', ')}</b>${s.long ? `<br><span class="soft">${E.score(m, s)} i ${m.sets > 1 ? 'set' : 'legs'}</span>` : ''}</span><span class="soft">${m.mine ? 'Fortsätt' : 'Följ'}</span></button>`;
 }
 
 function viewHome() {
@@ -146,6 +146,12 @@ function viewHome() {
   <section><button class="link" data-act="leave">Byt gäng</button> <button class="link" data-act="ungang" data-id="${esc(code)}">Ta bort gänget</button></section></div></main>`;
 }
 
+const lenText = ({ sets, legs }) => {
+  const s = (sets + 1) / 2, l = (legs + 1) / 2;
+  if (sets === 1 && legs === 1) return 'Ett leg avgör matchen.';
+  const leg = l === 1 ? 'Ett vunnet leg ger ett set' : `${l} vunna legs ger ett set`;
+  return sets === 1 ? `Först till ${l} legs vinner.` : `${leg}. Först till ${s} set vinner.`;
+};
 function viewNew() {
   const act = G.players.filter(p => !p.gone);
   pick = pick.filter(id => act.some(p => p.id === id));
@@ -157,6 +163,8 @@ function viewNew() {
     <p>${opt.double ? 'Sista pilen måste sitta i en dubbel eller mitt i bull.' : 'Vilket fält som helst duger för att gå ut.'}</p></fieldset>
   <fieldset class="opt"><legend>Räkna ner från</legend>${seg('start', opt.start, [[101, '101'], [301, '301'], [501, '501']])}</fieldset>
   ${G.target && !E.champion(G) ? `<fieldset class="opt"><legend>Räknas i turneringen</legend>${seg('cup', opt.cup, [[true, 'Ja'], [false, 'Nej']])}</fieldset>` : ''}
+  ${pick.length === 2 ? `<fieldset class="opt"><legend>Set, bäst av</legend>${seg('sets', opt.sets, [[1, '1'], [3, '3'], [5, '5']])}</fieldset>
+  <fieldset class="opt"><legend>Legs per set, bäst av</legend>${seg('legs', opt.legs, [[1, '1'], [3, '3'], [5, '5']])}<p>${lenText(opt)}</p></fieldset>` : '<p class="soft hintp" style="margin-bottom:14px">Välj exakt två spelare om ni vill köra set och legs.</p>'}
   <button class="go" data-act="begin" ${pick.length < 2 || pick.length > 10 ? 'disabled' : ''}>${pick.length < 2 ? 'Välj minst två spelare' : pick.length > 10 ? 'Högst tio spelare' : 'Börja kasta'}</button>
   <button class="link" data-act="home">Tillbaka</button></section></div></main>`;
 }
@@ -179,13 +187,14 @@ function viewRound() {
   const queue = s.over ? [] : [...m.players.slice(at + 1), ...m.players.slice(0, at)];
   const nextUp = queue.find(p => !s.done.includes(p));
   const last = p => { const L = s.lastBy[p]; return !L ? '' : L.bust ? '<span class="bust">Bust</span>' : `Senast ${L.sum}`; };
+  const sl = p => s.long ? `<span class="sl">${m.sets > 1 ? `Set <b>${s.sets[p]}</b>` : ''}${m.legs > 1 ? `Leg <b>${s.legs[p]}</b>` : ''}</span>` : '';
   const tiles = [...queue.filter(p => !s.done.includes(p)), ...s.done.filter(p => p !== s.now)].map(p => {
     const place = s.done.indexOf(p) + 1;
-    return `<div class="${p === nextUp ? 'next' : ''} ${place ? 'out' : ''}">${p === nextUp ? '<em>Näst på tur</em>' : ''}<b>${name(p)}</b><div class="num">${place ? ord(place) : s.rem[p]}</div><small>${place ? 'Klar' : !s.lastBy[p] ? '' : s.lastBy[p].bust ? last(p) : '−' + s.lastBy[p].sum}</small></div>`;
+    return `<div class="${p === nextUp ? 'next' : ''} ${place ? 'out' : ''}">${p === nextUp ? `<em>Näst på tur</em>${sl(p)}` : ''}<b>${name(p)}</b><div class="num">${place ? ord(place) : s.rem[p]}</div><small>${place ? 'Klar' : !s.lastBy[p] ? '' : s.lastBy[p].bust ? last(p) : '−' + s.lastBy[p].sum}</small></div>`;
   }).join('');
   let body;
   if (s.over) {
-    body = `<div class="done"><p>Vinnare</p><div class="big">${name(s.winner)}</div><p class="soft">Gick ut på ${s.stats[s.winner].out}</p>
+    body = `<div class="done"><p>Vinnare</p><div class="big">${name(s.winner)}</div>${s.long ? `<div class="num res">${E.score(m, s, s.winner)}</div><p class="soft">${m.sets > 1 ? 'i set' : 'i legs'}</p>${m.sets > 1 && m.legs > 1 ? `<div class="setrow">${s.setLog.map((x, i) => `<div><small>Set ${i + 1}</small><b>${x[s.winner]}–${x[m.players.find(p => p !== s.winner)]}</b></div>`).join('')}</div>` : ''}` : `<p class="soft">Gick ut på ${s.stats[s.winner].out}</p>`}
       <ol>${s.places.map(x => `<li><span>${x.place}. ${name(x.p)}</span><b>${E.points(n, x.place)} poäng</b></li>`).join('')}</ol>
       <button class="go" data-act="rematch">Spela igen</button><button class="go line" data-act="home">Till topplistan</button>
       ${m.mine ? '<button class="link" data-act="undo">Ångra sista kastet</button>' : ''}<button class="link" data-act="remove">Ta bort matchen</button></div>`;
@@ -195,9 +204,10 @@ function viewRound() {
     const L = s.last, t = tip ? tip.map(E.label).join(' ') : '';
     const slots = [0, 1, 2].map(i => s.turn[i] ? `<div class="num">${E.label(s.turn[i])}</div>` : tip && tip[i - s.turn.length] ? `<div class="num hint ${adv.left ? 'lay' : ''}">${E.label(tip[i - s.turn.length])}</div>` : '<div></div>').join('');
     const turnKey = m.id + s.now + s.log.length, fresh = turnKey !== shown && s.log.length > 0; shown = turnKey;
-    body = `<div class="now ${fresh ? 'fresh' : ''}"><div class="who"><span>${m.darts.length ? 'Kastar nu' : 'Börjar'}</span><b>${name(s.now)}</b><small>${thrown ? `${last(s.now)}, snitt ${dec(st.pts / thrown * 3)}` : '&nbsp;'}</small></div><div class="num">${s.left}</div>
+    body = `<div class="now ${fresh ? 'fresh' : ''}"><div class="who"><span>${s.long && s.last?.leg && !s.turn.length || !m.darts.length ? 'Börjar' : 'Kastar nu'}${sl(s.now)}</span><b>${name(s.now)}</b><small>${thrown ? `${last(s.now)}, snitt ${dec(st.pts / thrown * 3)}` : '&nbsp;'}</small></div><div class="num">${s.left}</div>
       ${mode === 'summa' ? `<div class="typed"><span>${t ? adv.left ? `Lägg upp ${adv.left}: ${t}` : `Väg ut: ${t}` : 'Summan av tre pilar'}</span><span class="num">${typed || '0'}</span></div>`
         : `<div class="slots">${slots}<div class="num sum">${s.turn.reduce((a, d) => a + E.val(d), 0)}${adv?.left ? `<small>lägg upp ${adv.left}</small>` : ''}</div></div>`}</div>
+      ${s.last?.leg && !s.turn.length ? `<p class="legmsg"><b>${name(s.last.p)}</b> tog ${s.last.set ? `set ${s.setLog.length}` : 'leget'}!</p>` : ''}
       <div class="tiles ${n === 2 ? 'one' : n === 3 ? 'two' : ''}">${tiles}</div>`
       + `<p class="sr" role="status">${L && !s.turn.length ? `${name(L.p)} ${L.bust ? 'bust' : L.sum}. ${name(s.now)} kastar.` : ''}</p>
       <div class="mid">${mode === 'summa' ? sumPad() : mode === 'siffror' ? keys(m.darts.length) : log(s)}</div>
@@ -248,12 +258,12 @@ function heat(id) {
 function viewPlayer() {
   const id = open, r = E.toplist(G).find(x => x.id === id);
   const games = G.rounds.map(m => ({ m, s: E.replay(m) })).filter(x => x.s.over && x.m.players.includes(id)).reverse()
-    .map(({ m, s }) => ({ m, n: m.players.length, place: s.places.find(x => x.p === id).place, win: s.winner }));
+    .map(({ m, s }) => ({ m, res: E.score(m, s, id), n: m.players.length, place: s.places.find(x => x.p === id).place, win: s.winner }));
   const max = Math.max(...games.map(g => g.place)), count = Array.from({ length: max }, (_, i) => games.filter(g => g.place === i + 1).length), most = Math.max(...count);
   return top(name(id), `<div class="facts">${[[r.v, r.v === 1 ? 'vinst' : 'vinster'], [r.p, 'poäng'], [r.sp, r.sp === 1 ? 'match' : 'matcher'], [dec(r.avg), 'snitt']].map(([v, l]) => `<div><span class="num">${v}</span><small>${l}</small></div>`).join('')}</div>`, '<button data-act="home">Topplista</button>')
     + `<main class="wrap cols"><div>${heat(id)}<section><h2>Placeringar</h2><div class="bars">${count.map((c, i) => `<div><span>${ord(i + 1)}</span><span class="track"><span class="b${i + 1}" style="width:${c / most * 100}%"></span></span><b>${c}</b></div>`).join('')}</div></section>
     <section><h2>Bästa siffror</h2><dl class="best"><div><dt>Högsta kast</dt><dd class="num">${r.best || '–'}</dd></div><div><dt>Högsta utgång</dt><dd class="num">${r.out || '–'}</dd></div><div><dt>Minst pilar till noll</dt><dd class="num">${r.outDarts || '–'}</dd></div></dl></section></div>
-    <div><section class="games"><h2>Match för match</h2>${games.map(g => `<button data-act="open" data-id="${g.m.id}"><span class="num b${g.place}">${ord(g.place)}</span><span><b>av ${g.n} spelare</b><small>${g.place === 1 ? 'mot ' + g.m.players.filter(p => p !== id).map(name).join(', ') : name(g.win) + ' vann'}${g.m.at ? ', ' + day(g.m.at) : ''}</small></span><span class="pts">+${E.points(g.n, g.place)} p</span></button>`).join('')}</section></div></main>`;
+    <div><section class="games"><h2>Match för match</h2>${games.map(g => `<button data-act="open" data-id="${g.m.id}"><span class="num b${g.place}">${ord(g.place)}</span><span><b>${g.res ? `${g.res} i ${g.m.sets > 1 ? 'set' : 'legs'}` : `av ${g.n} spelare`}</b><small>${g.place === 1 ? 'mot ' + g.m.players.filter(p => p !== id).map(name).join(', ') : name(g.win) + ' vann'}${g.m.at ? ', ' + day(g.m.at) : ''}</small></span><span class="pts">+${E.points(g.n, g.place)} p</span></button>`).join('')}</section></div></main>`;
 }
 
 // Ett helt kast på en gång. Går summan jämnt ut frågar vi hur många pilar det tog.
@@ -337,13 +347,13 @@ const acts = {
   new() {
     const last = G.rounds.at(-1);
     pick = last ? [...last.players.slice(1), last.players[0]] : G.players.filter(p => !p.gone).slice(0, 10).map(p => p.id);
-    opt = { start: G.start, double: G.double, cup: !!G.target && !E.champion(G) }; go('new');
+    opt = { sets: 1, legs: 1, start: G.start, double: G.double, cup: !!G.target && !E.champion(G) }; go('new');
   },
   pick(b) { const id = b.dataset.id; pick = pick.includes(id) ? pick.filter(x => x !== id) : [...pick, id]; render(); },
   mix() { for (let i = pick.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pick[i], pick[j]] = [pick[j], pick[i]]; } render(); },
   async begin() {
     const id = uuid();
-    if (await change('start', { p_id: id, p_players: pick, p_start: opt.start, p_double: opt.double, p_device: me.device, p_cup: opt.cup })) go('round', id);
+    if (await change('start', { p_id: id, p_players: pick, p_start: opt.start, p_double: opt.double, p_device: me.device, p_cup: opt.cup, ...(pick.length === 2 ? { p_sets: opt.sets, p_legs: opt.legs } : {}) })) go('round', id);
   },
   set(b) { opt[b.dataset.k] = JSON.parse(b.dataset.v); render(); },
   sort(b) { me.sort = b.dataset.v; keep(); render(); },
@@ -368,7 +378,7 @@ const acts = {
     const m = round(), id = uuid(), cup = !!m.cup && m.cup === G.cup && !E.champion(G);
     const ids = [...m.players.slice(1), m.players[0]].filter(p => G.players.some(x => x.id === p && !x.gone));
     if (ids.length < 2) return acts.new();
-    if (await change('start', { p_id: id, p_players: ids, p_start: m.start, p_double: m.double, p_device: me.device, p_cup: cup })) go('round', id);
+    if (await change('start', { p_id: id, p_players: ids, p_start: m.start, p_double: m.double, p_device: me.device, p_cup: cup, ...(ids.length === 2 ? { p_sets: m.sets || 1, p_legs: m.legs || 1 } : {}) })) go('round', id);
   },
   undo() { score(m => { if (m.ended) m.ended = false; else m.darts.pop(); }); },
   end() { ask('Avsluta matchen? De som är kvar placeras efter lägst poäng kvar.', 'Avsluta', 'Spela vidare', () => score(m => { m.ended = true; })); },
