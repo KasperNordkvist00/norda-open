@@ -10,7 +10,7 @@ const uuid = () => { const h = [...crypto.getRandomValues(new Uint8Array(16))]; 
    Enheten som räknar en match äger dess pilar: de sparas lokalt direkt och skickas så fort det går. */
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-const me = read('norda-me', null) || { device: uid() + uid(), input: 'tavla', groups: [] };
+const me = read('norda-me', null) || { device: uid() + uid(), input: 'siffror', groups: [] };
 const keep = () => write('norda-me', me);
 keep();
 let code = (new URLSearchParams(location.search).get('g') || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -84,7 +84,17 @@ let view = 'home', open = null, tab = 'alla', mul = 1, typed = '', more = false,
 const name = id => esc(G.players.find(p => p.id === id)?.name ?? '?');
 const round = () => G?.rounds.find(r => r.id === open);
 const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="set" data-k="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
-const top = (h, inner, side = '') => `<header class="top"><div class="wrap"><div class="toprow"><h1>${h}</h1>${side}</div>${inner}${offline ? '<p><b>Ingen kontakt.</b> Det du räknar sparas här och skickas när nätet är tillbaka.</p>' : ''}</div></header>`;
+// Darttavla i hörnet på sidhuvudet, bara som bild.
+const ART = (() => {
+  const pt = (r, d) => [r * Math.cos(d * Math.PI / 180), r * Math.sin(d * Math.PI / 180)].map(x => x.toFixed(1)).join(' ');
+  let g = '<circle r="100" fill="#091318"/>';
+  for (let i = 0; i < 20; i++) for (const [a, b, c] of [[16, 48, 0], [48, 56, 1], [56, 82, 0], [82, 90, 1]]) {
+    const x = i * 18 - 9, y = x + 18;
+    g += `<path fill="${c ? (i % 2 ? '#17915b' : '#d8323a') : i % 2 ? '#efe3c4' : '#14242c'}" d="M${pt(a, x)}L${pt(b, x)}A${b} ${b} 0 0 1 ${pt(b, y)}L${pt(a, y)}A${a} ${a} 0 0 0 ${pt(a, x)}Z"/>`;
+  }
+  return `<svg class="art" viewBox="-100 -100 200 200" aria-hidden="true">${g}<circle r="16" fill="#17915b"/><circle r="7" fill="#d8323a"/></svg>`;
+})();
+const top = (h, inner, side = '') => `<header class="top">${ART}<div class="wrap"><div class="toprow"><h1>${h}</h1>${side}</div>${inner}${offline ? '<p><b>Ingen kontakt.</b> Det du räknar sparas här och skickas när nätet är tillbaka.</p>' : ''}</div></header>`;
 const field = (id, label, btn, max, val = '') => `<form class="add" data-form="${id}"><input type="text" id="${id}" maxlength="${max}" autocomplete="off" placeholder="${label}" aria-label="${label}" value="${esc(val)}"><button>${btn}</button></form>`;
 
 function viewLanding() {
@@ -106,24 +116,25 @@ function viewHome() {
   const cupOn = G.target > 0, all = !cupOn || tab === 'alla';
   const live = G.rounds.filter(m => !E.replay(m).over), done = G.rounds.filter(m => E.replay(m).over).reverse();
   const n = cupOn ? E.played(G) : 0, champ = E.champion(G);
-  const rows = all ? E.toplist(G) : E.table(G, G.cup);
+  const rows = all ? E.toplist(G, me.sort || 'v') : E.table(G, G.cup);
   const list = all ? done : done.filter(m => m.cup === G.cup);
   const lead = rows[0], sub = champ ? `<p class="champ">${esc(champ.name)} vinner turneringen!</p>`
     : cupOn ? `<p>Turnering: match ${Math.min(n + 1, G.target)} av ${G.target}</p>`
-    : lead?.v ? `<p>${esc(lead.name)} leder med ${lead.v} ${lead.v === 1 ? 'vinst' : 'vinster'}.</p>` : '<p>Spela när ni vill. Varje vinst räknas i topplistan.</p>';
+    : lead ? `<p>${esc(lead.name)} leder med ${lead[me.sort || 'v']} ${(me.sort || 'v') === 'p' ? 'poäng' : lead.v === 1 ? 'vinst' : 'vinster'}.</p>` : '<p>Spela när ni vill. Varje vinst räknas i topplistan.</p>';
   const head = sub + '<button class="go" data-act="new">Spela en match</button>' + (champ ? '<button class="go line" data-act="stop">Avsluta turneringen</button>' : '');
   const best = (key, low) => rows.filter(r => r[key]).sort((a, b) => low ? a[key] - b[key] : b[key] - a[key])[0];
   const cell = (l, key, low) => { const r = best(key, low); return `<div><dt>${l}<b>${r ? esc(r.name) : ''}</b></dt><dd class="num">${r ? r[key] : '–'}</dd></div>`; };
   const ini = n => esc([...n.trim()].slice(0, 1).join('').toUpperCase());
-  const tbl = !rows.length ? `<p class="soft">Listan fylls på när första matchen är klar.</p>`
-    : `<ol class="lb">${rows.map((r, i) => `<li class="${i ? '' : 'first'}"><span class="num pos">${i + 1}</span><span class="num ini" aria-hidden="true">${ini(r.name)}</span>
-      <div><b>${esc(r.name)}</b><small>${all ? `${r.sp} ${r.sp === 1 ? 'match' : 'matcher'}, ${Math.round(r.v / r.sp * 100)}% vinst` : `${r.v} ${r.v === 1 ? 'vinst' : 'vinster'} på ${r.sp}`}</small><small>Snitt ${dec(r.avg)}</small>${all && r.titles ? `<small>${r.titles} ${r.titles === 1 ? 'turneringsvinst' : 'turneringsvinster'}</small>` : ''}</div>
-      <div class="num pt">${all ? r.v : r.p}<small>${all ? (r.v === 1 ? 'vinst' : 'vinster') : 'poäng'}</small></div></li>`).join('')}</ol>`;
+  const key = all ? me.sort || 'v' : 'p', word = (r, k) => k === 'v' ? (r.v === 1 ? 'vinst' : 'vinster') : 'poäng';
+  const pod = [1, 0, 2].filter(i => rows[i]).map(i => { const r = rows[i]; return `<div class="p${i + 1}"><span class="num ini" aria-hidden="true">${ini(r.name)}</span><b>${esc(r.name)}</b><div class="step"><span class="num">${r[key]}</span><small>${word(r, key)}</small></div></div>`; }).join('');
+  const tbl = !rows.length ? '<p class="soft">Listan fylls på när första matchen är klar.</p>'
+    : `${rows.length > 1 ? `<div class="pod" aria-hidden="true">${pod}</div>` : ''}<table><thead><tr><th></th><th>Spelare</th><th class="${key === 'v' ? 'k' : ''}">Vinster</th><th class="${key === 'p' ? 'k' : ''}">Poäng</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b><small>${r.sp} ${r.sp === 1 ? 'match' : 'matcher'}, snitt ${dec(r.avg)}</small>${all && r.titles ? `<small>${r.titles} ${r.titles === 1 ? 'turneringsvinst' : 'turneringsvinster'}</small>` : ''}</td><td class="${key === 'v' ? 'k' : ''}">${r.v}</td><td class="${key === 'p' ? 'k' : ''}">${r.p}</td></tr>`).join('')}</tbody></table>`;
+  const sorter = all && rows.length > 1 ? `<div class="seg sort">${[['v', 'Flest vinster'], ['p', 'Flest poäng']].map(([v, l]) => `<button data-act="sort" data-v="${v}" aria-pressed="${key === v}">${l}</button>`).join('')}</div>` : '';
   const active = G.players.filter(p => !p.gone);
   return top(esc(G.name), head, `<button data-act="share">${note || 'Bjud in'}</button>`) + `<main class="wrap cols"><div>
   ${live.length ? `<section class="ms live"><h2>Pågår nu</h2>${live.map(rowFor).join('')}</section>` : ''}
-  <section>${cupOn ? `<div class="seg" style="margin-bottom:12px">${[['alla', 'Topplista'], ['nu', 'Turnering']].map(([v, l]) => `<button data-act="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('')}</div>${tbl}` : `<h2>Topplista</h2>${tbl}`}
-    ${rows.length ? `<p class="soft hintp">${all ? 'Alla matcher räknas, oavsett när de spelas och hur många ni är.' : 'Sist i matchen ger 0 poäng, varje placering uppåt ger 1 till.'}</p>` : ''}</section>
+  <section>${cupOn ? `<div class="seg" style="margin-bottom:12px">${[['alla', 'Topplista'], ['nu', 'Turnering']].map(([v, l]) => `<button data-act="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('')}</div>${sorter}${tbl}` : `<h2>Topplista</h2>${sorter}${tbl}`}
+    ${rows.length ? `<p class="soft hintp">${all ? 'Alla matcher räknas. Sist i en match ger 0 poäng, varje placering uppåt ger 1 till.' : 'Sist i matchen ger 0 poäng, varje placering uppåt ger 1 till.'}</p>` : ''}</section>
   ${rows.length ? `<section><h2>${all ? 'Rekord' : 'Turneringens bästa'}</h2><dl class="best">${cell('Högsta kast', 'best')}${cell('Högsta utgång', 'out')}${cell('Minst pilar till noll', 'outDarts', true)}</dl></section>` : ''}
   </div><div>
   ${list.length ? `<section class="ms"><h2>Senaste matcherna</h2>${list.slice(0, more ? 200 : 6).map(rowFor).join('')}${list.length > 6 && !more ? '<button class="link" data-act="more">Visa fler</button>' : ''}</section>` : ''}
@@ -150,36 +161,13 @@ function viewNew() {
 }
 
 /* ---------- Matchen ---------- */
-const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
-// Ringarna är bredare än på en riktig tavla, så att fingret träffar.
-const RINGS = [[34, 76, 1], [76, 104, 3], [104, 142, 1], [142, 174, 2]];
-const pt = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return [r * Math.cos(a), r * Math.sin(a)].map(x => x.toFixed(1)); };
-const same = (d, n, m) => d && d[0] === n && d[1] === m;
-function board(s, tip, on) {
-  let g = '<circle r="200" fill="#16130c"/>';
-  ORDER.forEach((n, i) => {
-    const a = i * 18 - 9, b = a + 18, odd = i % 2;
-    for (const [r0, r1, m] of RINGS) {
-      const fill = m === 1 ? (odd ? '#efe3c4' : '#16130c') : (odd ? '#0b7a45' : '#c8202b');
-      g += `<path ${on ? `data-d="${n},${m}"` : ''} ${same(tip, n, m) ? 'class="tip"' : ''} fill="${fill}" d="M${pt(r0, a)}L${pt(r1, a)}A${r1} ${r1} 0 0 1 ${pt(r1, b)}L${pt(r0, b)}A${r0} ${r0} 0 0 0 ${pt(r0, a)}Z"/>`;
-    }
-    const [x, y] = pt(187, i * 18); g += `<text x="${x}" y="${y}">${n}</text>`;
-  });
-  g += `<circle class="f ${same(tip, 25, 1) ? 'tip' : ''}" ${on ? 'data-d="25,1"' : ''} r="34" fill="#0b7a45"/><circle class="f ${same(tip, 25, 2) ? 'tip' : ''}" ${on ? 'data-d="25,2"' : ''} r="17" fill="#c8202b"/>`;
-  s.turn.forEach(([n, m], i) => {
-    if (!n) return;
-    const r = n === 25 ? (m === 2 ? 6 : 25) : m === 3 ? 90 : m === 2 ? 158 : 123;
-    const [x, y] = pt(r, n === 25 ? i * 120 : ORDER.indexOf(n) * 18 + (i - 1) * 3);
-    g += `<circle class="hit" cx="${x}" cy="${y}" r="6"/>`;
-  });
-  return `<svg class="board ${on ? '' : 'still'}" viewBox="-202 -202 404 404" role="group" aria-label="${on ? 'Darttavla, tryck där pilen sitter. Välj Siffror för knappar.' : 'Darttavla med senaste pilarna'}">${g}</svg>`;
-}
-const keys = () => `<div class="keys"><div class="mul seg">${[[1, 'Enkel'], [2, 'Dubbel'], [3, 'Trippel']].map(([v, l]) => `<button data-mul="${v}" aria-pressed="${mul === v}">${l}</button>`).join('')}</div>
-  ${Array.from({ length: 20 }, (_, i) => `<button data-d="${i + 1},${mul}">${i + 1}</button>`).join('')}
-  <div class="bull"><button data-d="25,1">25</button><button data-d="25,2">Bull 50</button></div></div>`;
-
+const PRE = { 1: '', 2: 'D', 3: 'T' };
+const keys = () => `<div class="keys m${mul}"><div class="mul">${[[2, 'Dubbel'], [3, 'Trippel']].map(([v, l]) => `<button class="x${v}" data-mul="${v}" aria-pressed="${mul === v}">${l}</button>`).join('')}</div>
+  ${Array.from({ length: 20 }, (_, i) => `<button data-d="${i + 1},${mul}"><i>${PRE[mul]}</i>${i + 1}</button>`).join('')}
+  <div class="bull"><button data-d="25,1" ${mul > 1 ? 'disabled' : ''}>25</button><button data-d="25,2" ${mul > 2 ? 'disabled' : ''}>Bull</button><button class="miss" data-d="0,1">Miss</button></div></div>`;
 const QUICK = [26, 41, 45, 60, 85, 100];
-const sumPad = left => `<div class="quick">${QUICK.map(n => `<button data-act="quick" data-v="${n}">${n}</button>`).join('')}</div>
+const log = s => `<div class="log"><h2>Senaste kasten</h2>${s.log.length ? `<ul class="names">${s.log.slice(-7).reverse().map(l => `<li><span><b>${name(l.p)}</b> <span class="soft">${E.visit(l.turn[0]) ? '' : l.turn.map(E.label).join(' ')}</span></span><span class="num ${l.bust ? 'red' : ''}">${l.bust ? 'Bust' : l.sum}</span></li>`).join('')}</ul>` : '<p class="soft">Inga kast än.</p>'}</div>`;
+const sumPad = () => `<div class="quick">${QUICK.map(n => `<button data-act="quick" data-v="${n}">${n}</button>`).join('')}</div>
   <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-act="digit" data-v="${n}">${n}</button>`).join('')}
   <button data-act="back" aria-label="Sudda">⌫</button><button data-act="digit" data-v="0">0</button><button class="ok" data-act="ok">OK</button></div>`;
 
@@ -194,19 +182,18 @@ function viewRound() {
   let body;
   if (s.over) {
     body = `<div class="done"><p>Vinnare</p><div class="big">${name(s.winner)}</div><p class="soft">Gick ut på ${s.stats[s.winner].out}</p>
-      <ol>${s.places.map(x => `<li><span>${x.place}. ${name(x.p)}</span><b>${m.cup ? E.points(n, x.place) + ' poäng' : x.place === 1 ? '1 vinst' : ''}</b></li>`).join('')}</ol>
+      <ol>${s.places.map(x => `<li><span>${x.place}. ${name(x.p)}</span><b>${E.points(n, x.place)} poäng</b></li>`).join('')}</ol>
       <button class="go" data-act="rematch">Spela igen</button><button class="go line" data-act="home">Till topplistan</button>
       ${m.mine ? '<button class="link" data-act="undo">Ångra sista kastet</button>' : ''}<button class="link" data-act="remove">Ta bort matchen</button></div>`;
   } else {
-    const tip = E.checkout(s.left, 3 - s.turn.length, m.double), mode = m.mine ? (s.turn.length && me.input === 'summa' ? 'siffror' : me.input) : 'tavla';
+    const tip = E.checkout(s.left, 3 - s.turn.length, m.double), mode = !m.mine ? 'folj' : me.input === 'summa' && !s.turn.length ? 'summa' : 'siffror';
     const L = s.last, t = tip ? tip.map(E.label).join(' ') : '';
     const slots = [0, 1, 2].map(i => s.turn[i] ? `<div class="num">${E.label(s.turn[i])}</div>` : tip && tip[i - s.turn.length] ? `<div class="num hint">${E.label(tip[i - s.turn.length])}</div>` : '<div></div>').join('');
     body = (mode === 'summa' ? `<div class="typed"><span class="soft">${t ? `Väg ut: ${t}` : 'Summan av tre pilar'}</span><span class="num">${typed || '0'}</span></div>`
         : `<div class="slots">${slots}<div class="num sum">${s.turn.reduce((a, d) => a + E.val(d), 0)}</div></div>`)
       + `<p class="sr" role="status">${L && !s.turn.length ? `${name(L.p)} ${L.bust ? 'bust' : L.sum}. ${name(s.now)} kastar.` : ''}</p>
-      <div class="mid">${mode === 'summa' ? sumPad(s.left) : mode === 'siffror' ? keys() : board(s, tip && tip[0], m.mine)}</div>
-      ${m.mine ? `<div class="seg">${[['tavla', 'Tavla'], ['siffror', 'Siffror'], ['summa', 'Summa']].map(([v, l]) => `<button data-act="input" data-v="${v}" aria-pressed="${mode === v}" ${v === 'summa' && s.turn.length ? 'disabled' : ''}>${l}</button>`).join('')}</div>
-        <div class="acts"><button data-act="undo" ${m.darts.length ? '' : 'disabled'}>Ångra</button>${mode === 'summa' ? '<button data-act="nil">0 poäng</button>' : '<button data-d="0,1">Miss</button>'}</div>
+      <div class="mid">${mode === 'summa' ? sumPad() : mode === 'siffror' ? keys() : log(s)}</div>
+      ${m.mine ? `<div class="acts"><button data-act="undo" ${m.darts.length ? '' : 'disabled'}>Ångra</button><button data-act="input" data-v="${mode === 'summa' ? 'siffror' : 'summa'}" ${s.turn.length ? 'disabled' : ''}>${mode === 'summa' ? 'Pil för pil' : 'Hela kastet'}</button></div>
         ${s.done.length ? '<button class="link" data-act="end">Avsluta matchen nu</button>' : ''}`
         : '<div class="acts two"><button data-act="take">Räkna här i stället</button><button data-act="remove">Ta bort</button></div>'}`;
   }
@@ -274,6 +261,7 @@ const acts = {
     if (await change('start', { p_id: id, p_players: pick, p_start: opt.start, p_double: opt.double, p_device: me.device, p_cup: opt.cup })) go('round', id);
   },
   set(b) { opt[b.dataset.k] = JSON.parse(b.dataset.v); render(); },
+  sort(b) { me.sort = b.dataset.v; keep(); render(); },
   more() { more = true; render(); },
   cup(b) {
     const n = +b.dataset.v, from = G.cup;
@@ -336,5 +324,19 @@ app.addEventListener('submit', async e => {
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { awake(); if (code && !missing) sync(); } });
 setInterval(() => { if (code && !missing && !document.hidden) sync(); }, 2500);
+// Hämtar en ny version av sidan när den finns, men aldrig mitt i en match.
+const VER = document.querySelector('script[src*="app.js"]').src.split('v=')[1];
+async function update() {
+  if (view === 'round' || view === 'new' || dlg.open || document.activeElement?.matches('input')) return;
+  try {
+    const v = (await (await fetch(location.pathname, { cache: 'no-store' })).text()).match(/app\.js\?v=(\d+)/)?.[1];
+    if (!v || v === VER || sessionStorage.getItem('norda-v') === v) return;
+    sessionStorage.setItem('norda-v', v);
+    location.replace(`${location.pathname}?${code ? `g=${code}&` : ''}r=${v}`);
+  } catch {}
+}
+setInterval(() => { if (!document.hidden) update(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
+update();
 if (code) enter(code, false); else render();
 }

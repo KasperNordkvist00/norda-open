@@ -12,7 +12,7 @@ const Engine = (() => {
   // m: {players:[id], darts:[[n,m]], start, double, ended}. Matchen slutar när en är kvar, eller när någon avslutar den.
   function replay(m) {
     const n = m.players.length;
-    const s = { rem: {}, stats: {}, done: [], cur: 0, over: false, winner: null, places: [], turn: [], last: null, lastBy: {} };
+    const s = { rem: {}, stats: {}, done: [], cur: 0, over: false, winner: null, places: [], turn: [], last: null, lastBy: {}, log: [] };
     for (const p of m.players) { s.rem[p] = m.start; s.stats[p] = { pts: 0, darts: 0, best: 0, out: 0, outDarts: 0 }; }
     const next = () => { do s.cur = (s.cur + 1) % n; while (s.done.includes(m.players[s.cur])); s.turn = []; };
     for (const d of m.darts) {
@@ -25,6 +25,7 @@ const Engine = (() => {
       const bust = !out && (left < 0 || left === 0 || (m.double && left === 1));
       if (!out && !bust && !visit(d) && s.turn.length < 3) continue;
       s.last = s.lastBy[p] = { p, turn: s.turn, sum: bust ? 0 : sum, bust, out };
+      s.log.push(s.last);
       if (bust) { next(); continue; }
       const before = s.rem[p];
       s.rem[p] = left; st.pts += sum; st.best = Math.max(st.best, sum);
@@ -115,13 +116,13 @@ const Engine = (() => {
   const champion = g => g.target && played(g) >= g.target ? table(g, g.cup)[0] || null : null;
 
   // Topplistan: vinster i alla matcher. cup 0 är fria matcher, övriga nummer är turneringar som kan ge en titel.
-  function toplist(g) {
+  function toplist(g, by = 'v') {
     const all = table(g), cups = new Set(g.rounds.map(m => m.cup).filter(c => c > 0));
     for (const c of cups) {
       const w = c < g.cup ? table(g, c)[0] : champion(g);
       if (w) all.find(r => r.id === w.id).titles++;
     }
-    return all.sort((a, b) => b.v - a.v || a.sp - b.sp || b.avg - a.avg);
+    return all.sort((a, b) => b[by] - a[by] || (by === 'v' ? b.p - a.p : b.v - a.v) || b.avg - a.avg);
   }
   return { val, label, visit, impossible, isDart, replay, checkout, points, table, played, champion, toplist };
 })();

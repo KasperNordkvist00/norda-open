@@ -31,7 +31,7 @@ g.cup = 2; g.rounds.push(R(2, 1, ['b', 'a'])); a(!E.champion(g) && E.table(g, 2)
 // Fria matcher räknas i topplistan men inte i turneringen, och ger ingen titel.
 g.rounds.push(R(0, 1, ['c', 'a']));
 a(E.table(g, 2).length === 2 && E.table(g, 0).length === 2);
-a.deepStrictEqual(E.toplist(g).map(r => [r.id, r.v, r.titles]), [['b', 2, 0], ['c', 1, 0], ['a', 1, 1]]);
+a.deepStrictEqual(E.toplist(g).map(r => [r.id, r.v, r.titles]), [['b', 2, 0], ['a', 1, 1], ['c', 1, 0]]);
 // Utgångsförslag är giltiga, och omöjliga ger null
 for (const dbl of [true, false]) for (let r = 1; r <= 180; r++) for (const k of [1, 2, 3]) {
   const c = E.checkout(r, k, dbl); if (!c) continue;
