@@ -94,3 +94,18 @@ dialog{border:0;border-radius:8px;padding:22px;width:min(420px,calc(100vw - 32px
 dialog::backdrop{background:#000a}
 dialog .row{display:grid;gap:8px;margin-top:18px}dialog .go{margin:0}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.go.y{background:var(--yellow);color:var(--black)}
+.champ{font:800 30px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}
+.hintp{font-size:15px;margin-top:8px}.tbl{margin-top:18px}
+.wide{width:100%;min-height:56px}
+.ms button>span:first-child{overflow-wrap:anywhere}.ms .wraps{white-space:normal}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:12px}
+.chips button{display:flex;align-items:center;gap:10px;min-height:56px;text-align:left;border:2px solid transparent;overflow-wrap:anywhere}
+.chips .num{width:16px;font-size:26px;flex:none}
+.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.board.still path,.board.still circle{cursor:default;pointer-events:none}
+.acts.two{grid-template-columns:2fr 1fr}
+@media(max-width:420px){th{font-size:13px;padding-left:6px}td{padding-left:6px}}
+.many{grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:4px}.many>div{padding:6px 8px}.many .num{font-size:42px}
+.match:has(.many) .board{max-width:min(100%,calc(100svh - 440px))}

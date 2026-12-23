@@ -1,137 +1,192 @@
 {
 const E = Engine, $ = s => document.querySelector(s), app = $('#app'), dlg = $('#dlg');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const KEY = 'norda-open';
-const fresh = (players = [], set) => ({ players, matches: [], live: false, set: set || { format: 'serie', start: 301, double: false, legs: 1, final: true } });
-let db = { t: fresh(), old: [], input: 'tavla' }, saved = true;
-try { const x = JSON.parse(localStorage.getItem(KEY)); if (x && x.t) db = x; } catch {}
-let open = null, mul = 1, note = '';
-const t = () => db.t;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); saved = true; } catch { saved = false; } };
-const name = id => esc(t().players.find(p => p.id === id)?.name ?? '?');
-const outText = d => d ? 'Double out' : 'Singel out';
-const match = () => t().matches.find(m => m.id === open);
-const withSet = m => m.set ? m : { ...m, set: t().set };
 const dec = x => x.toFixed(1).replace('.', ',');
+const outText = d => d ? 'double out' : 'singel out';
+const uid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => (b % 36).toString(36)).join('');
+const uuid = () => { const h = [...crypto.getRandomValues(new Uint8Array(16))]; h[6] = h[6] & 15 | 64; h[8] = h[8] & 63 | 128; return h.map((b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')).join(''); };
 
-/* ---------- Startsidan och ställningen ---------- */
-const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${t().set[key] === v}">${l}</button>`).join('')}</div>`;
-function settings() {
-  const s = t().set, locked = t().matches.some(E.started);
-  return `<fieldset class="opt"><legend>Utgång</legend>${seg('double', [[false, 'Singel out'], [true, 'Double out']])}
-    <p>${s.double ? 'Sista pilen måste sitta i en dubbel eller mitt i bull.' : 'Vilket fält som helst duger för att gå ut.'}</p></fieldset>
-  <fieldset class="opt"><legend>Räkna ner från</legend>${seg('start', [[101, '101'], [301, '301'], [501, '501']])}</fieldset>
-  ${locked ? '' : `<fieldset class="opt"><legend>Upplägg</legend>${seg('format', [['serie', 'Två och två'], ['omgang', 'Alla samtidigt']])}
-    <p>${s.format === 'serie' ? 'Alla möter alla en gång. Vinst ger 2 poäng.' : 'Alla kastar i samma omgång. Med fyra spelare ger placeringarna 3, 2, 1 och 0 poäng. Kör så många omgångar ni vill.'}</p></fieldset>`}
-  ${s.format === 'serie' ? `<fieldset class="opt"><legend>Vunna leg för att ta matchen</legend>${seg('legs', [[1, '1'], [2, '2'], [3, '3']])}</fieldset>
-  <fieldset class="opt"><legend>Final mellan ettan och tvåan</legend>${seg('final', [[true, 'Ja'], [false, 'Nej']])}</fieldset>` : ''}
-  ${locked ? '<p class="soft">Ändringar gäller matcher som inte har börjat.</p>' : ''}`;
+/* ---------- Lagring och synk ----------
+   Enheten som räknar en runda äger dess pilar: de sparas lokalt direkt och skickas så fort det går. */
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const me = read('norda-me', null) || { device: uid() + uid(), input: 'tavla', groups: [] };
+const keep = () => write('norda-me', me);
+keep();
+let code = (new URLSearchParams(location.search).get('g') || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+let G = null, pending = {}, offline = false, missing = false;
+const store = () => { write('norda-g-' + code, G); write('norda-p-' + code, pending); };
+
+async function rpc(fn, args) {
+  const r = await fetch(`${CONFIG.url}/rest/v1/rpc/norda_${fn}`, {
+    method: 'POST', headers: { apikey: CONFIG.key, 'Content-Type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(12000) });
+  const text = await r.text();
+  if (!r.ok) throw Object.assign(new Error(text), { server: r.status < 500 });
+  return text ? JSON.parse(text) : null;
 }
-const playerList = () => `<form class="add"><input type="text" id="namn" maxlength="18" autocomplete="off" placeholder="Namn" aria-label="Spelarens namn" enterkeyhint="done"><button>Lägg till</button></form>
-  <ul class="names">${t().players.filter(p => !p.out).map(p => `<li>${esc(p.name)}<button data-act="drop" data-id="${p.id}" aria-label="Ta bort ${esc(p.name)}">Ta bort</button></li>`).join('')}</ul>`;
-
-function history() {
-  return db.old.length ? `<section><h2>Tidigare vinnare</h2><ul class="names">${db.old.map(o => `<li><span>${esc(o.winner)}</span><span class="soft">${esc(o.date)}</span></li>`).join('')}</ul></section>` : '';
+const clean = r => ({ ...r, darts: (Array.isArray(r.darts) ? r.darts : []).filter(E.isDart) });
+function merge(x) {
+  const old = Object.fromEntries((G?.rounds || []).map(r => [r.id, r]));
+  for (const r of x.rounds.map(clean)) {
+    if (r.deleted) { delete old[r.id]; delete pending[r.id]; continue; }
+    if (r.mine && old[r.id]?.mine) { r.darts = old[r.id].darts; r.ended = old[r.id].ended; } else delete pending[r.id];
+    old[r.id] = r;
+  }
+  G = { ...x, rounds: Object.values(old).sort((a, b) => a.cup - b.cup || a.nr - b.nr) };
 }
-const warn = () => saved ? '' : '<p>Webbläsaren sparar inget här, så håll sidan öppen.</p>';
+let syncing = null;
+function sync() {
+  return syncing ||= (async () => {
+    const c = code, was = offline;
+    try {
+      const x = await rpc('sync', { p_code: c, p_since: G?.rev || 0, p_device: me.device });
+      if (c !== code) return;
+      offline = false;
+      if (!x) { missing = true; me.groups = me.groups.filter(g => g.code !== c); keep(); render(); return; }
+      if (x.players) {
+        merge(x); store();
+        me.groups = [{ code: c, name: G.name }, ...me.groups.filter(g => g.code !== c)]; keep();
+        render();
+      } else if (was) render();
+      flush();
+    } catch { offline = true; if (!was) render(); }
+  })().finally(() => { syncing = null; });
+}
+let sending = false;
+async function flush() {
+  if (sending) return;
+  sending = true;
+  try {
+    for (let id; id = Object.keys(pending)[0];) {
+      const r = G.rounds.find(x => x.id === id), v = pending[id];
+      if (!r) { delete pending[id]; continue; }
+      const ok = await rpc('save', { p_code: code, p_id: id, p_darts: r.darts, p_ended: !!r.ended, p_device: me.device });
+      if (!ok) { delete pending[id]; r.mine = false; G.rev = 0; syncing || sync(); }
+      else if (pending[id] === v) delete pending[id];
+      store();
+    }
+    if (offline) { offline = false; render(); }
+  } catch { if (!offline) { offline = true; render(); } }
+  sending = false;
+}
+// Ändringar som kräver kontakt. Visar ett fel om det inte gick.
+let busy = false;
+async function change(fn, args) {
+  if (busy) return false;
+  busy = true;
+  try { await rpc(fn, { p_code: code, ...args }); if (syncing) await syncing; await sync(); return true; }
+  catch (e) { ask(e.server ? 'Det gick inte att spara' : 'Ingen kontakt just nu', 'Försök igen', 'Stäng', () => change(fn, args)); return false; }
+  finally { busy = false; }
+}
 
-function viewSetup() {
-  const n = t().players.length;
-  return `<header class="top"><div class="wrap"><h1>Norda Open</h1><p>Lägg in spelarna, välj regler och börja kasta.</p>${warn()}</div></header>
-  <main class="wrap cols"><div><section><h2>Spelare</h2>${playerList()}</section></div>
-  <div><section><h2>Regler</h2>${settings()}
-  <button class="go" data-act="begin" ${n < 2 ? 'disabled' : ''}>${n < 2 ? 'Lägg till minst två spelare' : 'Starta turneringen'}</button></section>${history()}</div></main>`;
+/* ---------- Vyer ---------- */
+let view = 'home', open = null, tab = 'nu', mul = 1, note = '', pick = null, opt = null;
+const name = id => esc(G.players.find(p => p.id === id)?.name ?? '?');
+const round = () => G?.rounds.find(r => r.id === open);
+const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="set" data-k="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
+const top = (h, inner) => `<header class="top"><div class="wrap"><h1>${h}</h1>${inner}${offline ? '<p><b>Ingen kontakt.</b> Det du räknar sparas här och skickas när nätet är tillbaka.</p>' : ''}</div></header>`;
+const field = (id, label, btn, max, val = '') => `<form class="add" data-form="${id}"><input type="text" id="${id}" maxlength="${max}" autocomplete="off" placeholder="${label}" aria-label="${label}" value="${esc(val)}"><button>${btn}</button></form>`;
+
+function viewLanding() {
+  return top('Norda Open', '<p>Dartkväll på allas telefoner. Räkna rundor, samla poäng och se vem som leder.</p>') + `<main class="wrap cols"><div>
+  ${missing ? '<section><p><b>Länken leder inte till något gäng.</b> Kolla att hela länken kom med.</p></section>' : ''}
+  ${me.groups.length ? `<section class="ms"><h2>Dina gäng</h2>${me.groups.map(g => `<button data-act="enter" data-id="${esc(g.code)}"><b>${esc(g.name)}</b><span class="soft">Öppna</span></button>`).join('')}</section>` : ''}
+  <section><h2>Starta ett gäng</h2>${field('gang', 'Gängets namn', 'Skapa', 30, me.groups.length ? '' : 'Norda Open')}<p class="soft hintp">Du får en länk att skicka till de andra. Ingen behöver konto.</p></section></div>
+  <div><section><h2>Gå med</h2>${field('kod', 'Kod', 'Gå med', 12)}</section></div></main>`;
 }
 
 function rowFor(m) {
-  const live = E.started(m), s = live && E.replay(m);
-  let right = '<span class="soft">Spela</span>', who = m.players.map(name).join(' – ');
-  if (live && m.kind === 'omgang') { right = s.over ? '<span class="soft">Klar</span>' : '<b>Pågår</b>'; who = s.over ? `<b>${name(s.winner)}</b> vann` : who; }
-  else if (live) {
-    right = s.over ? `<span class="num">${m.players.map(p => s.legs[p]).join('–')}</span>` : '<b>Pågår</b>';
-    who = m.players.map(p => s.winner === p ? `<b>${name(p)}</b>` : name(p)).join(' – ');
-  }
-  const pre = m.kind === 'final' ? 'Final: ' : m.kind === 'omgang' ? `Omgång ${m.nr}: ` : '';
-  return `<button data-act="open" data-id="${m.id}"><span>${pre}${who}</span>${right}</button>`;
+  const s = E.replay(m);
+  if (s.over) return `<button data-act="open" data-id="${m.id}"><span>${m.nr}. <b>${name(s.winner)}</b> vann <span class="soft wraps">före ${s.places.slice(1).map(x => name(x.p)).join(', ')}</span></span></button>`;
+  return `<button data-act="open" data-id="${m.id}"><span><b>${m.players.map(p => `${name(p)} ${s.done.includes(p) ? 'ute' : s.rem[p]}`).join(', ')}</b></span><span class="soft">${m.mine ? 'Fortsätt' : 'Följ'}</span></button>`;
 }
 
 function viewHome() {
-  const tt = t(), rows = E.table(tt), st = E.status(tt), serie = tt.set.format === 'serie';
-  const live = tt.matches.find(m => E.started(m) && !E.replay(m).over);
-  const next = live || tt.matches.find(m => !E.started(m)), nr = tt.matches.length + 1;
-  const vs = m => m.kind === 'omgang' ? `omgång ${m.nr}` : m.players.map(name).join(' mot ');
-  let cta = '', head = `${tt.set.start}, ${outText(tt.set.double).toLowerCase()}`;
-  if (st.champion) head = `${name(st.champion)} vinner Norda Open!`;
-  else if (next) cta = `<button class="go" data-act="open" data-id="${next.id}">${live ? 'Fortsätt' : 'Nästa'}: ${vs(next)}</button>`;
-  else if (st.needFinal) cta = `<button class="go" data-act="final">Finalen: ${esc(rows[0].name)} mot ${esc(rows[1].name)}</button>`;
-  else if (!serie) cta = `<button class="go" data-act="round">Starta omgång ${nr}</button>`;
-  const top = (key, low) => rows.filter(r => r[key]).sort((a, b) => low ? a[key] - b[key] : b[key] - a[key])[0];
-  const cell = (l, key, low) => { const r = top(key, low); return `<div><dt>${l}<b>${r ? esc(r.name) : ''}</b></dt><dd class="num">${r ? r[key] : '–'}</dd></div>`; };
-  const list = serie ? tt.matches : [...tt.matches].reverse();
-  return `<header class="top"><div class="wrap"><h1>Norda Open</h1><p>${head}</p>${warn()}${cta}</div></header>
-  <main class="wrap cols"><div>
-  <section><h2>Ställning</h2><table><thead><tr><th></th><th>Spelare</th><th>Sp</th><th>V</th>${serie ? '<th>Leg</th>' : ''}<th>Snitt</th><th>Poäng</th></tr></thead><tbody>
-  ${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${r.sp}</td><td>${r.v}</td>${serie ? `<td>${r.diff > 0 ? '+' : r.diff < 0 ? '−' : ''}${Math.abs(r.diff)}</td>` : ''}<td>${r.darts ? dec(r.avg) : '–'}</td><td>${r.p}</td></tr>`).join('')}
-  </tbody></table><p class="soft" style="font-size:15px;margin-top:8px">Snitt räknas på tre pilar.</p>
-  <button class="link" data-act="copy">${note || 'Kopiera ställningen'}</button></section>
-  <section><h2>Kvällens bästa</h2><dl class="best">${cell('Högsta kast', 'best')}${cell('Högsta utgång', 'out')}${cell('Minst pilar i ett leg', 'bestLeg', true)}</dl></section>
+  const live = G.rounds.filter(m => !E.replay(m).over), all = tab === 'alla';
+  const cur = G.rounds.filter(m => m.cup === G.cup && E.replay(m).over), n = cur.length, champ = E.champion(G);
+  const rows = all ? E.toplist(G) : E.table(G, G.cup);
+  const head = champ ? `<p class="champ">${esc(champ.name)} vinner turneringen!</p><button class="go" data-act="cup">Starta ny turnering</button>`
+    : `<p>${G.target ? `Runda ${Math.min(n + 1, G.target)} av ${G.target}` : `${n} ${n === 1 ? 'runda spelad' : 'rundor spelade'}`}</p><button class="go" data-act="new">Starta en runda</button>`;
+  const best = (key, low) => rows.filter(r => r[key]).sort((a, b) => low ? a[key] - b[key] : b[key] - a[key])[0];
+  const cell = (l, key, low) => { const r = best(key, low); return `<div><dt>${l}<b>${r ? esc(r.name) : ''}</b></dt><dd class="num">${r ? r[key] : '–'}</dd></div>`; };
+  const empty = `<p class="soft">Här syns ${all ? 'vinsterna' : 'poängen'} när första rundan är klar.</p>`;
+  const tbl = !rows.length ? empty : all
+    ? `<table><thead><tr><th></th><th>Spelare</th><th>Rundor</th><th>Titlar</th><th>Snitt</th><th>Vinster</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${r.sp}</td><td>${r.titles}</td><td>${dec(r.avg)}</td><td>${r.v}</td></tr>`).join('')}</tbody></table>`
+    : `<table><thead><tr><th></th><th>Spelare</th><th>Rundor</th><th>Vinster</th><th>Snitt</th><th>Poäng</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${r.sp}</td><td>${r.v}</td><td>${dec(r.avg)}</td><td>${r.p}</td></tr>`).join('')}</tbody></table>`;
+  const active = G.players.filter(p => !p.gone);
+  return top(esc(G.name), head) + `<main class="wrap cols"><div>
+  ${live.length ? `<section class="ms"><h2>Pågår nu</h2>${live.map(rowFor).join('')}</section>` : ''}
+  <section><div class="seg">${[['nu', 'Ställning'], ['alla', 'Topplista']].map(([v, l]) => `<button data-act="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('')}</div>
+    <div class="tbl">${tbl}</div><p class="soft hintp">${all ? 'Alla rundor och turneringar i gänget. En titel är en vunnen turnering.' : 'Sist i rundan ger 0 poäng, varje placering uppåt ger 1 till. Med fyra spelare blir det 3, 2, 1 och 0.'}</p></section>
+  ${rows.length ? `<section><h2>${all ? 'Rekord' : 'Turneringens bästa'}</h2><dl class="best">${cell('Högsta kast', 'best')}${cell('Högsta utgång', 'out')}${cell('Minst pilar till noll', 'outDarts', true)}</dl></section>` : ''}
   </div><div>
-  <section class="ms"><h2>${serie ? 'Matcher' : 'Omgångar'}</h2>${list.map(rowFor).join('') || '<p class="soft">Inga omgångar än.</p>'}</section>
-  <section><h2>Regler</h2>${settings()}</section>
-  <section><h2>Spelare</h2>${st.final ? '<p class="soft">Finalen är igång, så startfältet är låst.</p>' : playerList()}</section>
-  <section><button data-act="new">Ny turnering</button></section>${history()}</div></main>`;
+  <section><h2>Bjud in</h2><button class="wide" data-act="share">${note || 'Dela länken'}</button><p class="soft hintp">Alla med länken kan starta rundor och följa ställningen. Koden är <b>${esc(code)}</b>.</p></section>
+  ${n ? `<section class="ms"><h2>Spelade rundor</h2>${cur.reverse().map(rowFor).join('')}</section>` : ''}
+  <section><h2>Turnering</h2><fieldset class="opt"><legend>Antal rundor</legend>${seg('target', G.target, [[3, '3'], [5, '5'], [10, '10'], [20, '20'], [0, 'Fritt']])}
+    <p>${G.target ? 'Den som leder efter sista rundan vinner turneringen.' : 'Ni spelar tills någon startar en ny turnering.'}</p></fieldset>
+    ${n && !champ ? '<button data-act="cup">Ny turnering</button>' : ''}</section>
+  <section><h2>Spelare</h2>${field('namn', 'Namn', 'Lägg till', 18)}<ul class="names">${active.map(p => `<li>${esc(p.name)}<button data-act="drop" data-id="${p.id}" aria-label="Ta bort ${esc(p.name)}">Ta bort</button></li>`).join('')}</ul></section>
+  <section><button class="link" data-act="leave">Byt gäng</button></section></div></main>`;
 }
 
-/* ---------- Matchen ---------- */
+function viewNew() {
+  const act = G.players.filter(p => !p.gone);
+  pick = pick.filter(id => act.some(p => p.id === id));
+  return top('Ny runda', '') + `<main class="wrap cols"><div><section><h2>Vilka kastar?</h2>
+  <div class="chips">${act.map(p => { const i = pick.indexOf(p.id); return `<button data-act="pick" data-id="${p.id}" aria-pressed="${i >= 0}"><span class="num">${i >= 0 ? i + 1 : ''}</span>${esc(p.name)}</button>`; }).join('')}</div>
+  ${field('namn', 'Ny spelare', 'Lägg till', 18)}
+  ${pick.length > 1 ? '<button class="link" data-act="mix">Slumpa ordningen</button>' : ''}<p class="soft hintp">Siffran visar kastordningen.</p></section></div>
+  <div><section><h2>Regler</h2><fieldset class="opt"><legend>Utgång</legend>${seg('double', opt.double, [[false, 'Singel out'], [true, 'Double out']])}
+    <p>${opt.double ? 'Sista pilen måste sitta i en dubbel eller mitt i bull.' : 'Vilket fält som helst duger för att gå ut.'}</p></fieldset>
+  <fieldset class="opt"><legend>Räkna ner från</legend>${seg('start', opt.start, [[101, '101'], [301, '301'], [501, '501']])}</fieldset>
+  <button class="go" data-act="begin" ${pick.length < 2 || pick.length > 10 ? 'disabled' : ''}>${pick.length < 2 ? 'Välj minst två spelare' : pick.length > 10 ? 'Högst tio spelare' : 'Börja kasta'}</button>
+  <button class="link" data-act="home">Tillbaka</button></section></div></main>`;
+}
+
+/* ---------- Rundan ---------- */
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 // Ringarna är bredare än på en riktig tavla, så att fingret träffar.
 const RINGS = [[34, 76, 1], [76, 104, 3], [104, 142, 1], [142, 174, 2]];
 const pt = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return [r * Math.cos(a), r * Math.sin(a)].map(x => x.toFixed(1)); };
 const same = (d, n, m) => d && d[0] === n && d[1] === m;
-function board(s, tip) {
+function board(s, tip, on) {
   let g = '<circle r="200" fill="#16130c"/>';
   ORDER.forEach((n, i) => {
     const a = i * 18 - 9, b = a + 18, odd = i % 2;
     for (const [r0, r1, m] of RINGS) {
       const fill = m === 1 ? (odd ? '#efe3c4' : '#16130c') : (odd ? '#0b7a45' : '#c8202b');
-      g += `<path data-d="${n},${m}" ${same(tip, n, m) ? 'class="tip"' : ''} fill="${fill}" d="M${pt(r0, a)}L${pt(r1, a)}A${r1} ${r1} 0 0 1 ${pt(r1, b)}L${pt(r0, b)}A${r0} ${r0} 0 0 0 ${pt(r0, a)}Z"/>`;
+      g += `<path ${on ? `data-d="${n},${m}"` : ''} ${same(tip, n, m) ? 'class="tip"' : ''} fill="${fill}" d="M${pt(r0, a)}L${pt(r1, a)}A${r1} ${r1} 0 0 1 ${pt(r1, b)}L${pt(r0, b)}A${r0} ${r0} 0 0 0 ${pt(r0, a)}Z"/>`;
     }
     const [x, y] = pt(187, i * 18); g += `<text x="${x}" y="${y}">${n}</text>`;
   });
-  g += `<circle class="f ${same(tip, 25, 1) ? 'tip' : ''}" data-d="25,1" r="34" fill="#0b7a45"/><circle class="f ${same(tip, 25, 2) ? 'tip' : ''}" data-d="25,2" r="17" fill="#c8202b"/>`;
+  g += `<circle class="f ${same(tip, 25, 1) ? 'tip' : ''}" ${on ? 'data-d="25,1"' : ''} r="34" fill="#0b7a45"/><circle class="f ${same(tip, 25, 2) ? 'tip' : ''}" ${on ? 'data-d="25,2"' : ''} r="17" fill="#c8202b"/>`;
   s.turn.forEach(([n, m], i) => {
     if (!n) return;
     const r = n === 25 ? (m === 2 ? 6 : 25) : m === 3 ? 90 : m === 2 ? 158 : 123;
     const [x, y] = pt(r, n === 25 ? i * 120 : ORDER.indexOf(n) * 18 + (i - 1) * 3);
     g += `<circle class="hit" cx="${x}" cy="${y}" r="6"/>`;
   });
-  return `<svg class="board" viewBox="-202 -202 404 404" role="group" aria-label="Darttavla, tryck där pilen sitter. Välj Siffror för knappar.">${g}</svg>`;
+  return `<svg class="board ${on ? '' : 'still'}" viewBox="-202 -202 404 404" role="group" aria-label="${on ? 'Darttavla, tryck där pilen sitter. Välj Siffror för knappar.' : 'Darttavla med senaste pilarna'}">${g}</svg>`;
 }
 const keys = () => `<div class="keys"><div class="mul seg">${[[1, 'Enkel'], [2, 'Dubbel'], [3, 'Trippel']].map(([v, l]) => `<button data-mul="${v}" aria-pressed="${mul === v}">${l}</button>`).join('')}</div>
   ${Array.from({ length: 20 }, (_, i) => `<button data-d="${i + 1},${mul}">${i + 1}</button>`).join('')}
   <div class="bull"><button data-d="25,1">25</button><button data-d="25,2">Bull 50</button></div></div>`;
 
-function viewMatch() {
-  const raw = match(), m = withSet(raw), s = E.replay(m), multi = m.kind === 'omgang';
-  const title = m.kind === 'final' ? 'Final' : multi ? `Omgång ${m.nr}` : m.set.legs > 1 ? `Först till ${m.set.legs} leg` : 'Match';
+function viewRound() {
+  const m = round(), s = E.replay(m), n = m.players.length;
   const cards = m.players.map(p => {
     const on = !s.over && p === s.now, st = s.stats[p], place = s.done.indexOf(p) + 1;
-    const rem = on ? s.left : s.rem[p];
-    return `<div class="${on ? 'on' : ''}"><b><span>${name(p)}</span>${!multi && m.set.legs > 1 ? `<span>${s.legs[p]}</span>` : ''}</b><div class="num">${multi && place ? place + ':a' : rem}</div>${multi ? '' : `<small>Snitt ${st.darts ? dec(st.pts / Math.max(1, st.darts - (on ? s.turn.length : 0)) * 3) : '–'}</small>`}</div>`;
+    return `<div class="${on ? 'on' : ''}"><b><span>${name(p)}</span></b><div class="num">${place ? place + ':a' : on ? s.left : s.rem[p]}</div>${n > 2 ? '' : `<small>Snitt ${st.darts ? dec(st.pts / Math.max(1, st.darts - (on ? s.turn.length : 0)) * 3) : '–'}</small>`}</div>`;
   }).join('');
   let body;
   if (s.over) {
-    const f = E.status(t()).final, lock = m.kind === 'serie' && f && E.started(f);
-    const win = s.stats[s.winner];
-    body = `<div class="done"><p>${m.kind === 'final' ? 'Vinnare av Norda Open' : 'Vinnare'}</p><div class="big">${name(s.winner)}</div>
-      ${win.out ? `<p class="soft">Gick ut på ${win.out}</p>` : ''}
-      ${multi ? `<ol>${s.places.map(x => `<li><span>${x.place}. ${name(x.p)}</span><b>${m.players.length - x.place} p</b></li>`).join('')}</ol>` : ''}
-      <button class="go" style="background:var(--yellow);color:var(--black)" data-act="home">Till ställningen</button>
-      ${lock ? '' : '<button class="link" data-act="undo">Ångra sista pilen</button>'}</div>`;
+    body = `<div class="done"><p>Vinnare</p><div class="big">${name(s.winner)}</div><p class="soft">Gick ut på ${s.stats[s.winner].out}</p>
+      <ol>${s.places.map(x => `<li><span>${x.place}. ${name(x.p)}</span><b>${E.points(n, x.place)} poäng</b></li>`).join('')}</ol>
+      <button class="go y" data-act="home">Till ställningen</button>
+      ${m.mine ? '<button class="link" data-act="undo">Ångra sista pilen</button>' : ''} <button class="link" data-act="remove">Ta bort rundan</button></div>`;
   } else {
-    const tip = E.checkout(s.left, 3 - s.turn.length, m.set.double);
-    const show = s.turn;
-    const slots = [0, 1, 2].map(i => show[i] ? `<div class="num">${E.label(show[i])}</div>` : tip && tip[i - show.length] ? `<div class="num hint">${E.label(tip[i - show.length])}</div>` : '<div></div>').join('');
+    const tip = E.checkout(s.left, 3 - s.turn.length, m.double);
+    const slots = [0, 1, 2].map(i => s.turn[i] ? `<div class="num">${E.label(s.turn[i])}</div>` : tip && tip[i - s.turn.length] ? `<div class="num hint">${E.label(tip[i - s.turn.length])}</div>` : '<div></div>').join('');
     const L = s.last;
     let say = '', cls = '';
     if (!m.darts.length) say = `${name(s.now)} börjar.`;
@@ -140,111 +195,111 @@ function viewMatch() {
       if (L.bust) { say = `Bust för ${name(L.p)} (${d}).`; cls = 'bust'; }
       else say = L.out ? `${name(L.p)} gick ut med ${d}.` : `${name(L.p)} fick ${L.sum} (${d}).`;
     } else if (tip) say = 'Streckat visar en väg ut.';
+    const kb = m.mine && me.input !== 'tavla';
     body = `<div class="slots">${slots}<div class="num sum">${s.turn.reduce((a, d) => a + E.val(d), 0)}</div></div>
       <p class="say ${cls}" role="status">${say}</p>
-      ${!m.darts.length && !multi ? '<button class="link" data-act="swap">Låt den andra börja</button>' : ''}
-      ${multi && s.done.length ? '<button class="link" data-act="end">Avsluta omgången nu</button>' : ''}
-      ${db.input === 'tavla' ? board(s, tip && tip[0]) : keys()}
-      <div class="acts"><button class="miss" data-d="0,1">Miss</button><button data-act="undo" ${m.darts.length ? '' : 'disabled'}>Ångra</button><button data-act="input">${db.input === 'tavla' ? 'Siffror' : 'Tavla'}</button></div>`;
+      ${m.mine && s.done.length ? '<button class="link" data-act="end">Avsluta rundan nu</button>' : ''}
+      ${kb ? keys() : board(s, tip && tip[0], m.mine)}
+      ${m.mine ? `<div class="acts"><button class="miss" data-d="0,1">Miss</button><button data-act="undo" ${m.darts.length ? '' : 'disabled'}>Ångra</button><button data-act="input">${kb ? 'Tavla' : 'Siffror'}</button></div>`
+        : '<div class="acts two"><button data-act="take">Räkna här i stället</button><button data-act="remove">Ta bort</button></div>'}`;
   }
-  return `<div class="match"><header class="score"><div class="wrap"><div class="bar"><button data-act="home">Ställning</button><span>${title}, ${m.set.start} ${outText(m.set.double).toLowerCase()}</span></div>
-    <div class="${multi ? 'pl many' : 'pl'}">${cards}</div></div></header><main class="wrap play">${body}</main></div>`;
+  return `<div class="match"><header class="score"><div class="wrap"><div class="bar"><button data-act="home">Ställning</button><span>${offline ? 'Ingen kontakt' : m.mine || s.over ? `${m.start} ${outText(m.double)}` : 'Du följer live'}</span></div>
+    <div class="${n > 2 ? 'pl many' : 'pl'}">${cards}</div></div></header><main class="wrap play">${body}</main></div>`;
 }
 
 /* ---------- Händelser ---------- */
-function render(top) {
-  const typed = $('#namn')?.value;
-  if (open && !match()) open = null;
-  app.innerHTML = open ? viewMatch() : t().live ? viewHome() : viewSetup();
-  if (typed && $('#namn')) $('#namn').value = typed;
-  if (top) scrollTo(0, 0);
+function render(up) {
+  const f = document.activeElement?.id, vals = [...app.querySelectorAll('input')].map(i => [i.id, i.value, i.selectionStart]);
+  if (view === 'round' && !round()) view = 'home';
+  document.title = G ? G.name : 'Norda Open';
+  app.innerHTML = !code || missing ? viewLanding() : !G ? top('Norda Open', `<p>${offline ? 'Försöker igen strax.' : 'Hämtar ställningen.'}</p>`)
+    : view === 'round' ? viewRound() : view === 'new' ? viewNew() : viewHome();
+  for (const [id, v, at] of vals) { const i = document.getElementById(id); if (i) { i.value = v; if (f === id) { i.focus(); i.setSelectionRange(at, at); } } }
+  if (up) scrollTo(0, 0);
 }
 function ask(text, yes, no, fn) {
   dlg.innerHTML = `<h2>${text}</h2><div class="row"><button class="go">${yes}</button><button data-no>${no}</button></div>`;
   dlg.querySelector('.go').onclick = () => { dlg.close(); fn(); };
   dlg.querySelector('[data-no]').onclick = () => dlg.close();
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
 }
 let lock = null;
-async function awake() { try { if (open && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch {} }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) awake(); });
-const show = id => { open = id; mul = 1; awake(); render(true); };
-const commit = top => { save(); render(top); };
+async function awake() { try { if (view === 'round' && (!lock || lock.released)) lock = await navigator.wakeLock.request('screen'); } catch {} }
+const go = (v, id = null) => { view = v; open = id; mul = 1; awake(); render(true); };
+function enter(c, push = true) {
+  code = c; missing = false; tab = 'nu'; G = c ? read('norda-g-' + c, null) : null; pending = c ? read('norda-p-' + c, {}) : {};
+  if (push) history.pushState(null, '', c ? '?g=' + c : location.pathname);
+  go('home'); if (c) sync();
+}
+addEventListener('popstate', () => enter((new URLSearchParams(location.search).get('g') || '').toLowerCase().replace(/[^a-z0-9]/g, ''), false));
+// Ändrar pilarna i en runda som räknas här.
+function score(fn) { const m = round(); if (!m?.mine) return; fn(m); pending[m.id] = uid(); store(); render(); flush(); }
 
 const acts = {
-  begin() { t().live = true; t().matches = E.schedule(t()); commit(true); },
-  open(b) { show(b.dataset.id); },
-  home() { open = null; render(true); },
-  input() { db.input = db.input === 'tavla' ? 'siffror' : 'tavla'; commit(); },
-  swap() { match().players.reverse(); commit(); },
-  undo() {
-    const m = match();
-    // En final som inte börjat görs om, eftersom tabellen kan ändras.
-    if (m.kind === 'serie') t().matches = t().matches.filter(x => x.kind !== 'final' || E.started(x));
-    if (m.ended) delete m.ended; else m.darts.pop();
-    if (!m.darts.length) delete m.set;
-    commit();
+  enter(b) { enter(b.dataset.id); }, leave() { enter(''); },
+  home() { go('home'); }, open(b) { go('round', b.dataset.id); }, tab(b) { tab = b.dataset.v; render(); },
+  new() {
+    const last = G.rounds.at(-1);
+    pick = last ? [...last.players.slice(1), last.players[0]] : G.players.filter(p => !p.gone).slice(0, 10).map(p => p.id);
+    opt = { start: G.start, double: G.double }; go('new');
   },
-  end() { ask('Avsluta omgången?', 'Avsluta', 'Spela vidare', () => { match().ended = true; commit(true); }); },
-  final() {
-    const r = E.table(t()), m = { id: 'final', kind: 'final', players: [r[0].id, r[1].id], darts: [] };
-    t().matches.push(m); save(); show(m.id);
+  pick(b) { const id = b.dataset.id; pick = pick.includes(id) ? pick.filter(x => x !== id) : [...pick, id]; render(); },
+  mix() { for (let i = pick.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pick[i], pick[j]] = [pick[j], pick[i]]; } render(); },
+  async begin() {
+    const id = uuid();
+    if (await change('start', { p_id: id, p_players: pick, p_start: opt.start, p_double: opt.double, p_device: me.device })) go('round', id);
   },
-  round() {
-    const ids = t().players.filter(p => !p.out).map(p => p.id), nr = t().matches.length + 1, k = (nr - 1) % ids.length;
-    if (ids.length < 2) return ask('Lägg till minst två spelare', 'Okej', 'Stäng', () => {});
-    const m = { id: 'o' + nr, nr, kind: 'omgang', players: [...ids.slice(k), ...ids.slice(0, k)], darts: [] };
-    t().matches.push(m); save(); show(m.id);
+  set(b) {
+    const { k, v } = b.dataset, x = JSON.parse(v);
+    if (k === 'target') change('cup', { p_target: x, p_new: false, p_from: G.cup }); else { opt[k] = x; render(); }
+  },
+  cup() {
+    const c = E.champion(G), l = E.table(G, G.cup)[0], start = () => change('cup', { p_target: G.target, p_new: true, p_from: G.cup });
+    c ? start() : ask(`Starta en ny turnering? ${esc(l.name)} leder och räknas som vinnare.`, 'Ny turnering', 'Avbryt', start);
   },
   drop(b) {
-    const p = t().players.find(x => x.id === b.dataset.id), played = t().matches.some(m => E.started(m) && m.players.includes(p.id));
-    const go = () => {
-      if (played) p.out = true; else t().players = t().players.filter(x => x !== p);
-      if (t().live) t().matches = E.schedule(t());
-      commit();
-    };
-    t().live ? ask(`Ta bort ${esc(p.name)}?${played ? ' Spelade matcher räknas ändå.' : ''}`, 'Ta bort', 'Behåll', go) : go();
+    const p = G.players.find(x => x.id === b.dataset.id);
+    ask(`Ta bort ${esc(p.name)}? Poäng och vinster finns kvar.`, 'Ta bort', 'Behåll', () => change('player', { p_id: p.id, p_name: p.name, p_gone: true }));
   },
-  async copy() {
-    const rows = E.table(t()), c = E.status(t()).champion;
-    const who = c && t().players.find(p => p.id === c).name;
-    const text = `Norda Open${who ? `\nVinnare: ${who}` : ''}\n` + rows.map((r, i) => `${i + 1}. ${r.name}, ${r.p} p (snitt ${dec(r.avg)})`).join('\n');
-    try { await navigator.clipboard.writeText(text); note = 'Kopierad'; } catch { note = 'Det gick inte att kopiera'; }
-    render(); setTimeout(() => { note = ''; if (!open) render(); }, 2000);
-  },
-  new() {
-    ask('Starta en ny turnering? Matcherna rensas men spelarna är kvar.', 'Ny turnering', 'Avbryt', () => {
-      const c = E.status(t()).champion || (t().set.format === 'omgang' && t().matches.some(m => E.started(m) && E.replay(m).over) && E.table(t())[0].id);
-      if (c) db.old.unshift({ winner: t().players.find(p => p.id === c).name, date: new Date().toLocaleDateString('sv-SE') });
-      db.t = fresh(t().players.filter(p => !p.out), t().set); commit(true);
-    });
+  input() { me.input = me.input === 'tavla' ? 'siffror' : 'tavla'; keep(); render(); },
+  undo() { score(m => { if (m.ended) m.ended = false; else m.darts.pop(); }); },
+  end() { ask('Avsluta rundan? De som är kvar placeras efter lägst poäng kvar.', 'Avsluta', 'Spela vidare', () => score(m => { m.ended = true; })); },
+  take() { const id = open; ask('Räkna rundan på den här telefonen? Den andra slutar räkna.', 'Räkna här', 'Fortsätt följa', () => change('take', { p_id: id, p_device: me.device })); },
+  remove() { const id = open; ask('Ta bort rundan? Den försvinner för alla och går inte att få tillbaka.', 'Ta bort', 'Behåll', () => change('remove', { p_id: id })); },
+  async share() {
+    const url = location.origin + location.pathname + '?g=' + code;
+    try {
+      if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: G.name, url });
+      await navigator.clipboard.writeText(url); note = 'Länken är kopierad';
+    } catch (e) { if (e.name === 'AbortError') return; note = 'Det gick inte att dela'; }
+    render(); setTimeout(() => { note = ''; render(); }, 2500);
   },
 };
 app.addEventListener('click', e => {
-  const b = e.target.closest('[data-d],[data-act],[data-set],[data-mul]');
+  const b = e.target.closest('[data-d],[data-act],[data-mul]');
   if (!b || b.disabled) return;
-  const D = b.dataset;
-  if (D.d) {
-    const m = match(); if (!m) return;
-    if (!m.set) { const { start, double, legs } = t().set; m.set = { start, double, legs }; }
-    if (E.replay(m).over) return;
-    m.darts.push(D.d.split(',').map(Number)); mul = 1; commit();
-  } else if (D.mul) { mul = +D.mul; render(); }
-  else if (D.set) {
-    t().set[D.set] = JSON.parse(D.v);
-    commit();
-  } else acts[D.act](b);
+  if (b.dataset.d) score(m => { if (!E.replay(m).over) { m.darts.push(b.dataset.d.split(',').map(Number)); mul = 1; } });
+  else if (b.dataset.mul) { mul = +b.dataset.mul; render(); }
+  else acts[b.dataset.act](b);
 });
-app.addEventListener('submit', e => {
+app.addEventListener('submit', async e => {
   e.preventDefault();
-  const i = $('#namn'), n = i.value.trim(); if (!n) return;
+  const id = e.target.dataset.form, i = $('#' + id), v = i.value.trim();
+  if (!v || busy) return;
+  if (id === 'kod') return enter(v.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  if (id === 'gang') {
+    busy = true;
+    try { enter(await rpc('create', { p_name: v })); } catch { ask('Det gick inte att skapa gänget. Kolla nätet och försök igen.', 'Okej', 'Stäng', () => {}); }
+    busy = false; return;
+  }
   i.value = '';
-  const gone = t().players.find(p => p.out && p.name.toLowerCase() === n.toLowerCase());
-  if (gone) delete gone.out;
-  else if (t().players.some(p => p.name.toLowerCase() === n.toLowerCase())) return ask(`${esc(n)} finns redan`, 'Okej', 'Stäng', () => {});
-  else t().players.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: n });
-  if (t().live) t().matches = E.schedule(t());
-  commit(); $('#namn').focus();
+  if (await change('player', { p_id: uid(), p_name: v, p_gone: false })) {
+    const p = G.players.find(x => x.name.toLowerCase() === v.toLowerCase());
+    if (view === 'new' && p && !pick.includes(p.id)) { pick.push(p.id); render(); }
+    $('#namn')?.focus();
+  }
 });
-save(); render();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { awake(); if (code && !missing) sync(); } });
+setInterval(() => { if (code && !missing && !document.hidden) sync(); }, 2500);
+if (code) enter(code, false); else render();
 }
