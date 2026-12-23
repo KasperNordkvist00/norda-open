@@ -80,7 +80,7 @@ async function change(fn, args) {
 }
 
 /* ---------- Vyer ---------- */
-let view = 'home', open = null, tab = 'alla', mul = 1, typed = '', shown = '', more = false, note = '', pick = null, opt = null;
+let view = 'home', open = null, tab = 'alla', mul = 1, typed = '', shown = '', spot = null, allSpots = false, more = false, note = '', pick = null, opt = null;
 const name = id => esc(G.players.find(p => p.id === id)?.name ?? '?');
 const round = () => G?.rounds.find(r => r.id === open);
 const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="set" data-k="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
@@ -135,7 +135,7 @@ function viewHome() {
   return top(esc(G.name), head, `<button data-act="share">${note || 'Bjud in'}</button>`) + `<main class="wrap cols"><div>
   ${live.length ? `<section class="ms live"><h2>Pågår nu</h2>${live.map(m => `<div class="gang">${rowFor(m)}<button data-act="remove" data-id="${m.id}" aria-label="Ta bort matchen mellan ${m.players.map(name).join(', ')}">Ta bort</button></div>`).join('')}</section>` : ''}
   <section>${cupOn ? `<div class="seg" style="margin-bottom:12px">${[['alla', 'Topplista'], ['nu', 'Turnering']].map(([v, l]) => `<button data-act="tab" data-v="${v}" aria-pressed="${tab === v}">${l}</button>`).join('')}</div>${sorter}${tbl}` : `<h2>Topplista</h2>${sorter}${tbl}`}
-    ${rows.length ? `<p class="soft hintp">${all ? 'Tryck på en spelare för att se alla placeringar. Sist i en match ger 0 poäng, varje placering uppåt ger 1 till.' : 'Sist i matchen ger 0 poäng, varje placering uppåt ger 1 till.'}</p>` : ''}</section>
+    ${rows.length ? `<p class="soft hintp">${all ? 'Tryck på en spelare för att se träffbild och placeringar. Sist i en match ger 0 poäng, varje placering uppåt ger 1 till.' : 'Sist i matchen ger 0 poäng, varje placering uppåt ger 1 till.'}</p>` : ''}</section>
   ${rows.length ? `<section><h2>${all ? 'Rekord' : 'Turneringens bästa'}</h2><dl class="best">${cell('Högsta kast', 'best')}${cell('Högsta utgång', 'out')}${cell('Minst pilar till noll', 'outDarts', true)}</dl></section>` : ''}
   </div><div>
   ${list.length ? `<section class="ms"><h2>Senaste matcherna</h2>${list.slice(0, more ? 200 : 6).map(rowFor).join('')}${list.length > 6 && !more ? '<button class="link" data-act="more">Visa fler</button>' : ''}</section>` : ''}
@@ -209,6 +209,41 @@ function viewRound() {
   return `<div class="match"><div class="bar"><button data-act="home">Topplista</button><span>${offline ? 'Ingen kontakt' : m.mine || s.over ? `${m.start} ${outText(m.double)}` : 'Du följer live'}</span>${m.mine && !s.over ? '<button class="bin" data-act="remove" aria-label="Ta bort matchen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg></button>' : ''}${mid}</div>${body}</div>`;
 }
 
+/* ---------- Träffbilden ---------- */
+const HEAT = ['#fbe3d3', '#f6bd9f', '#ec8f73', '#d95d50', '#b02d38', '#6d0b1f']; // en färg, ljus till mörk
+const NUMS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const spotName = ([n, m]) => n === 0 ? 'Miss' : n === 25 ? (m === 2 ? 'Bull' : '25') : (m === 3 ? 'Trippel ' : m === 2 ? 'Dubbel ' : 'Enkel ') + n;
+const pct = (a, b) => { const x = a / b * 100; return (x && x < 1 ? '<1' : Math.round(x)) + '%'; };
+function heat(id) {
+  const h = E.hits(G, id), f = h.field, sums = h.sums ? '<p class="soft hintp">Kast som lagts in med Hela kastet syns inte på tavlan, eftersom appen bara vet summan.</p>' : '';
+  if (!h.n) return `<section><h2>Träffbild</h2><p class="soft">Fylls på när pilarna slås in en och en.</p>${sums}</section>`;
+  const on = Object.entries(f).filter(([k]) => k !== '0,1').sort((a, b) => b[1] - a[1]), max = on[0]?.[1] || 1;
+  // Roten ur gör att även de ovanligare fälten går att skilja åt.
+  const col = c => c ? HEAT[Math.min(5, Math.ceil(Math.sqrt(c / max) * 6) - 1)] : '#fffdf9';
+  const pt = (r, a) => [r * Math.sin(a * Math.PI / 180), -r * Math.cos(a * Math.PI / 180)].map(x => x.toFixed(1)).join(' ');
+  const cls = k => spot === k ? 'class="sel"' : '';
+  let g = '<circle r="200" fill="#071015"/>', top = '';
+  NUMS.forEach((n, i) => {
+    const a = i * 18 - 9, b = a + 18;
+    for (const [r0, r1, m] of [[32, 84, 1], [84, 106, 3], [106, 150, 1], [150, 174, 2]]) {
+      const k = `${n},${m}`, p = `<path data-act="spot" data-v="${k}" ${cls(k)} fill="${col(f[k])}" d="M${pt(r0, a)}L${pt(r1, a)}A${r1} ${r1} 0 0 1 ${pt(r1, b)}L${pt(r0, b)}A${r0} ${r0} 0 0 0 ${pt(r0, a)}Z"/>`;
+      if (spot === k) top += p; else g += p; // det valda fältet ritas sist så att ramen syns
+    }
+    const [x, y] = pt(187, i * 18).split(' '); g += `<text x="${x}" y="${y}">${n}</text>`;
+  });
+  g += `<circle data-act="spot" data-v="25,1" ${cls('25,1')} r="32" fill="${col(f['25,1'])}"/><circle data-act="spot" data-v="25,2" ${cls('25,2')} r="15" fill="${col(f['25,2'])}"/>` + top;
+  const share = t => Object.entries(f).reduce((x, [k, c]) => x + (t(k.split(',').map(Number)) ? c : 0), 0);
+  const pick = spot ? `<b>${spotName(spot.split(',').map(Number))}</b> ${f[spot] || 0} ${f[spot] === 1 ? 'pil' : 'pilar'}, ${pct(f[spot] || 0, h.n)}` : 'Tryck på ett fält för att se antalet.';
+  const row = ([k, c]) => `<li><span>${spotName(k.split(',').map(Number))}</span><b>${c}<span class="soft"> ${pct(c, h.n)}</span></b></li>`;
+  return `<section class="heat"><h2>Träffbild</h2><p class="soft">${h.n} ${h.n === 1 ? 'pil' : 'pilar'} i alla matcher. Ju mörkare fält, desto fler träffar.</p>
+    <svg viewBox="-202 -202 404 404" role="img" aria-label="Darttavla där mörkare fält har fler träffar. Vanligast: ${on.slice(0, 3).map(([k]) => spotName(k.split(',').map(Number))).join(', ')}">${g}</svg>
+    <p class="pick" role="status">${pick}</p>
+    <div class="scale"><span>Aldrig</span><i style="background:#fffdf9"></i>${HEAT.map(c => `<i style="background:${c}"></i>`).join('')}<span>Oftast</span></div>
+    <div class="facts">${[['Trippel', share(d => d[1] === 3)], ['Dubbel', share(d => d[1] === 2 && d[0] !== 25)], ['Bull och 25', share(d => d[0] === 25)], ['Miss', f['0,1'] || 0]].map(([l, c]) => `<div><span class="num">${pct(c, h.n)}</span><small>${l}</small></div>`).join('')}</div>
+    <h2 class="sub">Träffar oftast</h2><ul class="names">${on.slice(0, 5).map(row).join('')}</ul>
+    ${on.length > 5 ? `<details ${allSpots ? 'open' : ''}><summary>Alla fält</summary><ul class="names">${on.slice(5).map(row).join('')}</ul></details>` : ''}${sums}</section>`;
+}
+
 /* ---------- En spelares sida ---------- */
 function viewPlayer() {
   const id = open, r = E.toplist(G).find(x => x.id === id);
@@ -216,7 +251,7 @@ function viewPlayer() {
     .map(({ m, s }) => ({ m, n: m.players.length, place: s.places.find(x => x.p === id).place, win: s.winner }));
   const max = Math.max(...games.map(g => g.place)), count = Array.from({ length: max }, (_, i) => games.filter(g => g.place === i + 1).length), most = Math.max(...count);
   return top(name(id), `<div class="facts">${[[r.v, r.v === 1 ? 'vinst' : 'vinster'], [r.p, 'poäng'], [r.sp, r.sp === 1 ? 'match' : 'matcher'], [dec(r.avg), 'snitt']].map(([v, l]) => `<div><span class="num">${v}</span><small>${l}</small></div>`).join('')}</div>`, '<button data-act="home">Topplista</button>')
-    + `<main class="wrap cols"><div><section><h2>Placeringar</h2><div class="bars">${count.map((c, i) => `<div><span>${ord(i + 1)}</span><span class="track"><span class="b${i + 1}" style="width:${c / most * 100}%"></span></span><b>${c}</b></div>`).join('')}</div></section>
+    + `<main class="wrap cols"><div>${heat(id)}<section><h2>Placeringar</h2><div class="bars">${count.map((c, i) => `<div><span>${ord(i + 1)}</span><span class="track"><span class="b${i + 1}" style="width:${c / most * 100}%"></span></span><b>${c}</b></div>`).join('')}</div></section>
     <section><h2>Bästa siffror</h2><dl class="best"><div><dt>Högsta kast</dt><dd class="num">${r.best || '–'}</dd></div><div><dt>Högsta utgång</dt><dd class="num">${r.out || '–'}</dd></div><div><dt>Minst pilar till noll</dt><dd class="num">${r.outDarts || '–'}</dd></div></dl></section></div>
     <div><section class="games"><h2>Match för match</h2>${games.map(g => `<button data-act="open" data-id="${g.m.id}"><span class="num b${g.place}">${ord(g.place)}</span><span><b>av ${g.n} spelare</b><small>${g.place === 1 ? 'mot ' + g.m.players.filter(p => p !== id).map(name).join(', ') : name(g.win) + ' vann'}${g.m.at ? ', ' + day(g.m.at) : ''}</small></span><span class="pts">+${E.points(g.n, g.place)} p</span></button>`).join('')}</section></div></main>`;
 }
@@ -241,6 +276,7 @@ function enterSum(v) {
 
 /* ---------- Händelser ---------- */
 function render(up) {
+  if (view === 'player' && app.querySelector('.heat details')) allSpots = app.querySelector('.heat details').open;
   const f = document.activeElement?.id, vals = [...app.querySelectorAll('input')].map(i => [i.id, i.value, i.selectionStart]);
   if (view === 'round' && !round()) view = 'home';
   if (view === 'player' && !(G && E.table(G).some(r => r.id === open))) view = 'home';
@@ -297,7 +333,7 @@ function score(fn) { const m = round(); if (!m?.mine) return; fn(m); pending[m.i
 
 const acts = {
   enter(b) { enter(b.dataset.id); }, leave() { enter(''); }, ungang(b) { askGang(b.dataset.id); },
-  home() { go('home'); }, open(b) { go('round', b.dataset.id); }, player(b) { go('player', b.dataset.id); }, tab(b) { tab = b.dataset.v; render(); },
+  home() { go('home'); }, open(b) { go('round', b.dataset.id); }, player(b) { spot = null; allSpots = false; go('player', b.dataset.id); }, spot(b) { spot = spot === b.dataset.v ? null : b.dataset.v; allSpots = !!app.querySelector('.heat details')?.open; render(); }, tab(b) { tab = b.dataset.v; render(); },
   new() {
     const last = G.rounds.at(-1);
     pick = last ? [...last.players.slice(1), last.players[0]] : G.players.filter(p => !p.gone).slice(0, 10).map(p => p.id);

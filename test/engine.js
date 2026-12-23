@@ -52,4 +52,8 @@ for (const dbl of [true, false]) for (let r = 1; r <= 180; r++) for (const k of 
 }
 for (const [r, w] of Object.entries({ 170: 'T20 T20 Bull', 167: 'T20 T19 Bull', 161: 'T20 T17 Bull', 160: 'T20 T20 D20', 141: 'T20 T19 D12', 135: 'Bull T15 D20', 121: 'T20 T11 D14', 120: 'T20 20 D20', 100: 'T20 D20', 97: 'T19 D20', 81: 'T19 D12', 60: '20 D20', 40: 'D20', 32: 'D16' })) a.strictEqual(adv(+r, 3), w);
 a.strictEqual(adv(118, 2), 'T20 18 >40');
+// Träffbilden: rätt spelare får rätt pilar, summor räknas för sig
+const hg = { players: [], rounds: [M(['a', 'b'], [T20, T20, [5, 1], [1, 1], z, [25, 2], [60, 0], [19, 3]])] };
+a.deepStrictEqual(E.hits(hg, 'a'), { n: 3, field: { '20,3': 2, '5,1': 1 }, sums: 1 });
+a.deepStrictEqual(E.hits(hg, 'b'), { n: 4, field: { '1,1': 1, '0,1': 1, '25,2': 1, '19,3': 1 }, sums: 0 });
 console.log('OK');

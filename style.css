@@ -199,3 +199,15 @@ section .link+.link{margin-left:18px}
 .now .slots .sum{line-height:1;align-content:center;text-align:center}.now .slots .sum small{font:600 11.5px/1 Barlow,sans-serif;white-space:nowrap}
 .live .gang button+button{border:0;margin:0}.live .gang button:first-child{margin:0}
 .bar .bin{padding:0;width:42px;display:grid;place-items:center}.bin svg{width:21px;height:21px;fill:none;stroke:var(--soft);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+/* Träffbild */
+.heat svg{display:block;width:100%;max-width:440px;margin:12px auto 0;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.heat svg [data-act]{stroke:#b9a99a;stroke-width:1.1;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.heat svg .sel{stroke:#1668d6;stroke-width:5;stroke-linejoin:round}
+.heat text{fill:#fff;font:800 21px "Barlow Condensed","Arial Narrow",sans-serif;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.pick{text-align:center;min-height:26px;margin-top:10px}
+.scale{display:flex;align-items:center;justify-content:center;gap:2px;font-size:14px;color:var(--soft);margin-top:6px}
+.scale i{width:26px;height:14px}.scale span:first-child{margin-right:8px}.scale span:last-child{margin-left:8px}
+.heat .facts .num{font-size:34px}.heat .facts small{color:var(--soft);font-size:14px}
+.heat .sub{font-size:20px;margin:22px 0 0}.heat .names li{padding:8px 0}
+.heat summary{padding:12px 0;cursor:pointer;font-weight:600;text-decoration:underline;text-underline-offset:3px}

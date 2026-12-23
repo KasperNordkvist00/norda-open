@@ -3,6 +3,7 @@
 Darträknare med gemensam ställning. Vem som helst med gängets länk kan spela en match när som helst, räkna på sin telefon och följa de andra live. Inga konton.
 
 - 101, 301 eller 501 med singel eller double out, 2–10 spelare per match
+- Träffbild per spelare: en darttavla där mörkare fält har fler träffar
 - Topplista med allas vinster och poäng i alla matcher
 - Slå in varje pil med dubbel och trippel, eller hela kastets summa
 - Valfri turnering på 3, 5, 10 eller 20 matcher med poäng efter placering

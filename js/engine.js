@@ -129,6 +129,20 @@ const Engine = (() => {
   // Vinnaren när turneringens antal matcher är spelat. target 0 betyder att ingen turnering pågår.
   const champion = g => g.target && played(g) >= g.target ? table(g, g.cup)[0] || null : null;
 
+  // Var en spelares pilar hamnat, i alla matcher. Hela kast som bara har en summa går inte att placera på tavlan.
+  function hits(g, id) {
+    const h = { n: 0, field: {}, sums: 0 };
+    for (const m of g.rounds) {
+      if (!m.players.includes(id)) continue;
+      const s = replay(m);
+      for (const d of [...s.log.filter(l => l.p === id).flatMap(l => l.turn), ...(s.now === id && !s.over ? s.turn : [])]) {
+        if (visit(d)) { h.sums++; continue; }
+        h.n++; h.field[d] = (h.field[d] || 0) + 1;
+      }
+    }
+    return h;
+  }
+
   // Topplistan: vinster i alla matcher. cup 0 är fria matcher, övriga nummer är turneringar som kan ge en titel.
   function toplist(g, by = 'v') {
     const all = table(g), cups = new Set(g.rounds.map(m => m.cup).filter(c => c > 0));
@@ -138,6 +152,6 @@ const Engine = (() => {
     }
     return all.sort((a, b) => b[by] - a[by] || (by === 'v' ? b.p - a.p : b.v - a.v) || b.avg - a.avg);
   }
-  return { val, label, visit, impossible, isDart, replay, checkout, advice, points, table, played, champion, toplist };
+  return { val, label, visit, impossible, isDart, replay, checkout, advice, points, table, played, champion, toplist, hits };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
